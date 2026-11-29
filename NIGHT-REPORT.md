@@ -1,0 +1,493 @@
+# Resonance — Night One and Night Two report
+
+**Session:** 29 November 2026, overnight builder
+**Worktree:** `fresh-clone-final`
+**Scope:** Night One packets 0–9; Night Two M2.1–M2.5 and close-out; M3 baseline combat audit, M3.1 contract repair and the M3.2 owed-contract completion. The overnight build made no commit, push, merge, deploy, reset, clean, checkout, or pull request; the M3 close-out was committed on the feature branch and merged into local main afterwards, with no push or deployment.
+
+## Result
+
+- Night One packets completed: **0, 1, 2, 3, 4, 5, 6 (measurement only), 7, 8 (transport/pack/reconnect), 9**.
+- Night Two packets completed: **M2.1, M2.2, M2.3, M2.4, M2.5, close-out**.
+- M3 baseline audit, M3.1 contract repair and the M3.2 owed-contract completion are recorded; no damage numbers were tuned. The audit and repair record are in [`M3-COMBAT-AUDIT.md`](M3-COMBAT-AUDIT.md).
+- Packet 8’s guest-side battle control was the open co-op gap. The follow-up section below implements it and records a passing two-tab host/guest smoke test.
+- Packet 6 found the 100% render-scale cost but **did not produce a new optimization**; the existing opt-in adaptive path was measured instead.
+- Release candidate ready: **no**. Book One is finishable and the code/content checks pass, and co-op guest battle control is now verified; 100% render scale remains below 60 FPS on the cloud software canvas.
+- The overnight work was preserved uncommitted. The M3 close-out is committed on the feature branch and merged into local main; no push or deployment occurred.
+
+## Packet 0 — baseline and safety
+
+### Baseline worktree
+
+`git status --short` before Night One edits:
+
+```text
+ M README.md
+ M js/resonance/content.js
+ M js/resonance/engine2d.js
+ M js/resonance/game2d.js
+ M js/resonance/main2d.js
+ M js/resonance/paint.js
+ M js/resonance/sprites.js
+ M js/resonance/ui2d.js
+ M js/resonance/world2d.js
+ M lore/compendium/quests.md
+?? RESONANCE-ROADMAP.md
+?? screenshots/
+```
+
+`git diff --stat` before Night One edits: 10 files changed, 1,205 insertions, 157 deletions.
+
+### Baseline checks
+
+| Check | Command | Result |
+|---|---|---|
+| Dev server | `curl ... http://127.0.0.1:3000/` | 200 |
+| Syntax | `node --check` every `js/resonance/*.js` | pass |
+| Whitespace | `git diff --check` | pass |
+| Browser boot | title → CONTINUE → gameplay | pass |
+| Content load | `content.js` in a Node VM with `window`/`RES` shim | pass |
+
+### Console errors
+
+- Repeated `403` for `manifest.webmanifest` from the preview proxy. The file exists. This is a preview-host issue; recorded, not chased.
+- No gameplay exception during baseline boot.
+
+### Baseline screenshots
+
+![Oakhaven baseline](screenshots/night1/oakhaven-baseline.png)
+
+![Battle baseline](screenshots/night1/battle-desktop.png)
+
+The battle screenshot is a synthetic Steam Golem encounter in Oakhaven, captured after the boss-phase work. It is a rendering sample, not a balance claim.
+
+## Packet 1 — content graph validator
+
+Created `tools/resonance/validate.mjs`. It loads `content.js` in a Node VM and checks:
+
+- every dialogue `start(g)` return value and every `to` / `next` edge;
+- every `NPCS[*].tree`, zone, and position;
+- every quest has stages and every code-used stage index is in range;
+- gates, spawns, lamps, world anchors, and enemy/zone ids;
+- endings and item ids used by code;
+- orphan-free dialogue nodes (text, next, or a choice).
+
+### Validator result
+
+```text
+$ node tools/resonance/validate.mjs
+Resonance content graph: {"dialogueTrees":20,"dialogueNodes":183,"npcs":18,"quests":8,"zones":5,"enemies":7,"endings":4}
+OK — all authored references resolve.
+```
+
+### Broken-edge probe
+
+A temporary copy with `to: 'ask'` changed to `to: '__graph_probe_missing__'` produced:
+
+```text
+$ RESONANCE_CONTENT=/tmp/resonance-content-probe.js node tools/resonance/validate.mjs
+probe_exit=1
+  x dialogue lyra.first: choice 2 points to missing node "__graph_probe_missing__"
+```
+
+The game file was not used for the probe.
+
+### Bug found and fixed
+
+The validator found four `g.stage('crates', 3)` calls, but `crates` has three stages (`0..2`). The two Vane closing branches now use stage `2` before `finishQuest('crates')`, preventing an out-of-range journal/HUD stage.
+
+## Packet 2 — save versioning and migration
+
+Changes in `js/resonance/game2d.js`:
+
+- `SAVE_VERSION = 2`; `serialize()` writes `v: 2`.
+- `restore()` accepts v1 (missing `v`) and v2.
+- Quest stages clamp to `0 … stages.length - 1`; unknown quest ids are ignored.
+- Unknown flags are preserved only as scalar data; object/array flags are dropped so a broken branch cannot crash on them.
+- `pendingStory`, `pendingFinale`, battle/boss state reset on restore.
+- `lastLamp` and `unlocked` zone ids are validated.
+- Save key stays `octave.resonance.save.v1`, so existing browser saves are found.
+- `load()` and `importCode()` return the restore result instead of claiming success on corrupt data.
+- Co-op guests write `octave.resonance.guest.v1`, so joining with a fresh guest cannot overwrite the host’s chronicle.
+
+### Migration proof (browser)
+
+A current save was serialized, copied, had `v` removed, had `quests.mq.stage` set to `999`, had an unknown quest and an object flag added, and was restored:
+
+```json
+{"v":2,"migrateOk":true,"stage":17,"last":17,"zzz":null,"weird":null,"zone":"oakhaven","mode":"play","pending":[0,0],"battle":false}
+```
+
+- old save loaded: pass
+- synthetic v1 loaded: pass
+- quest stage clamped to the last valid stage (17): pass
+- unknown quest dropped; unknown object flag dropped: pass
+- invalid saved zone fell back to Oakhaven: pass
+- guest join left `octave.resonance.save.v1` as the host (`calling: blade`) and wrote `octave.resonance.guest.v1` as the guest (`calling: archivist`): pass
+
+## Packet 3 — Chronicle route proof
+
+### Route matrix
+
+| # | Objective | First direction | Exact advancing interaction | Zone | Required state |
+|---:|---|---|---|---|---|
+| 0 | Speak with Lyra | Cooper's Row, green door | Lyra `first → ask` → `I will bring him back` | Oakhaven | new game |
+| 1 | Ask Old Harrow | North Gate | Harrow `ask → Open it` | Oakhaven | `need_gate`, `lyra_met` |
+| 2 | Find Kaelen | north past the hound-beds | Kaelen `first → ask → I will go` | Reach | `gate_open` |
+| 3 | Recover the coil | headframe west of Kaelen's hut | `takeCoil` at the Depot Three bench | Depot Three | `kaelen_met`, `depot_open` |
+| 4 | Bring the coil back | Kaelen's hut | Kaelen `coil → plan → I will be there` | Reach | `coil` item |
+| 5 | Walk with the column | quarry shaft / Root-vault casing | `tryBoss` → `riteDoor` → cage → needle → hold → golems → `Hold the casing` | Root-vault | `coil_done`, `pass` |
+| 6 | Hold the casing | same | `startGolems` starts the battle; stage advances on entry | Root-vault | `mq_stage >= 5` |
+| 7 | Spend Aldric's sixty seconds | pumps speaking-tube | Golem victory → `pumps` → names or cage | Root-vault | `golems_down` |
+| 8 | Grab the line | Kestrel mooring mast | `pumps → greening` advances; `greening → grabline` → `Hold the line` | Oakhaven mast | `aldric_names` optional |
+| 9 | Find the Veil scribe | Whisper-Grove, Sunken Court | `grabline` → `startPart3` → `part3Arrival`; Sable `first → accept` | Whisper-Grove | `part3` |
+| 10 | Calm/destroy the Aegis | Cloister, north of the court | Sable accept sets stage 10; `tryAegis` starts the fight | Whisper-Grove | `part3_taken` |
+| 11 | Steal the press | Malting, north-east | `takePress` at the Tuning Room shelf | Whisper-Grove | `aegis_down` |
+| 12 | Face the Weaver | Sunken Stair, west quarter | `tryWeaver` → `catacombs` → `Cut them free` → battle | Whisper-Grove | `press_taken`, `mq_stage >= 12` |
+| 13 | Reach the Kestrel | south landing → Deep Woods | Weaver victory / `afterWeaver` → `startPart4` → `part4Arrival` | Deep Woods | `weaver_down` |
+| 14 | Patch the lift-tank | Vane at the campfire | Vane `first → I will find the silk and valve` | Deep Woods | `part4` |
+| 15 | Ring the Cantors' tombs | Mausoleum, north of camp | `takeSilk` ×3, `takeValve`, `patchTank`, then `ringTombs` ×4 | Mausoleum | `tank_quest`, `mq_stage >= 15` |
+| 16 | Hold the Wearer off Lyra | Mausoleum choir door | fourth `ringTombs` → `mausoleum` → `Stand with her` | Mausoleum | `choir_open` |
+| 17 | Meet the Synod's herald | Mausoleum / camp | Wearer victory → `heraldFinal` → `Go and meet him` | Mausoleum | `wearer_down` |
+
+### Guardrails
+
+| Guard | Behavior | Status |
+|---|---|---|
+| `tryBoss` before stage 5 | `The roots hold the way shut.` | pass |
+| `tryBoss` after `golems_down` | `The Casing is quiet…` | pass |
+| `tryAegis` before stage 10 | `Something iron stands in the alcove…` | pass |
+| `tryAegis` after Aegis | `The alcove is empty…` | pass |
+| `takePress` before stage 11 | `The Malting is not open to you yet.` | pass |
+| `takePress` after press | `The Tuning Room shelf is empty.` | pass |
+| `tryWeaver` before stage 12/press | `The stair is choked with thread…` | pass |
+| `tryWeaver` after Weaver | `The loom chamber is still…` | pass |
+| `takeSilk` before stage 14 | `The nest is cold…` | pass |
+| `takeValve` before stage 14 | `The wreck is still burning…` | pass |
+| `patchTank` without materials | names three silk and one valve | pass |
+| `ringTombs` before stage 15 | `The tombs are silent…` | pass |
+| `ringTombs` after four | `The bronze choir door stands open.` | pass |
+| Vane after one to three tombs | `tombsPartial`: four notes, high to low | added |
+| Vane after four tombs | `coda`: keep the coda alive | pass |
+
+### Unused `catacombs` node
+
+`openStory('catacombs')` had no caller and its choice skipped the Weaver battle by setting stage 13 and starting Part Four. It is now wired into `tryWeaver` as a one-time pre-battle beat; its choice calls `startWeaver()`. This removes the dead end and the stage skip. Validator still passes.
+
+### Fresh route proof
+
+A browser route harness used `RES.GAME.newGame`, normal `openNPC` / `choose` / `advance`, exact world interactions, and the real story triggers. It recorded stages `0 → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13 → 14 → 15 → 16 → 17`, then `ending('bookone')`:
+
+```json
+{"stage":17,"mqDone":true,"zone":"mausoleum","mode":"ending","ended":"bookone","trace":[
+{"stage":5,"zone":"rootvault"},{"stage":6,"zone":"rootvault"},{"stage":7,"zone":"rootvault"},
+{"stage":9,"zone":"grove"},{"stage":10,"zone":"grove"},{"stage":11,"zone":"grove"},{"stage":12,"zone":"grove"},
+{"stage":13,"zone":"deepwoods"},{"stage":14,"zone":"deepwoods"},{"stage":15,"zone":"deepwoods"},
+{"stage":15,"zone":"mausoleum"},{"stage":16,"zone":"mausoleum"},{"stage":17,"zone":"mausoleum"}
+]}
+```
+
+The same build also restored three old saves parked in `deepgrove`: stage 5 without `part4` → `rootvault` [900,1300]; stage 14 with `part4` → `deepwoods` [1300,1900]; stage 16 with `part4` + `choir_open` → `mausoleum` [900,1400]. Both the player position and the remembered lamp moved with them.
+
+No localStorage value was edited to make the route advance. The harness did use the game API to move between zones and accelerated boss fights by raising the test party’s stats; this proves triggers and reachability, **not** a normal-difficulty balance run.
+
+## Packet 4 — continuity
+
+Added to `part3Arrival` and `part4Arrival`:
+
+- a five-line “story so far” recap;
+- Whisper-Grove arrival beats for Vane, Mags, Tobiah, Kaelen, and Lyra at the Kestrel;
+- Deep Woods camp beats for Vane, Tobiah, Mags, Kaelen, and Lyra;
+- a reminder that Kaelen travels through Part One and the camp carries him in Part Four (`startPart4` clears the companion slot).
+
+Added to `endGame()` a dynamic final paragraph naming what the Reach remembers. Verified at the Book One ending:
+
+```text
+What the Reach will remember: You sang the falling fifth with Lyra in the casing.
+You spent Aldric's sixty seconds on the names of the men below. You carried the
+Office hand-press out of the Malting. You rang all four Cantors' tombs yourself.
+Before the Greening you kept A Reed for Pellow.
+```
+
+The recap/arrival connective text and the dynamic epilogue paragraph are **[PROPOSED]** connective prose. They do not add a character, location, item, or lore ruling.
+
+## Packet 5 — boss identity
+
+Four boss phases were implemented in the existing turn-based engine. Base HP and damage were not increased; phase multipliers stay within the existing ±15% band.
+
+| Boss | Phase trigger | Distinct answer | Verified |
+|---|---|---|---|
+| Steam Golems | boss at ≤65% HP | steam shield; **sing the fifth** to crack the vent, or guard through the AoE | phase `steam`; fifth clears to `steam-cleared` |
+| Aegis Sentinel | boss at ≤60% HP | hymn shield; **sing the Root Note (Hymn 9)** to make it kneel | phase `hymn`; root clears to `kneel` |
+| Phantom Weaver | boss at ≤65% HP | spawns two 90-HP Hollow Threads; kill both to cut the loom | phase `threads`; both down → `threads-cut` |
+| The Wearer | boss at ≤55% HP | second voice targets Lyra every other round; **keep Lyra in the coda** | phase `second-voice`; Lyra is a 130-HP battle ally |
+
+Battle-log openings and phase lines are distinct. The bossbar note now names the answer for each phase. The tests used synthetic encounters and the real `enemyActionFor` / song resolution paths; they did not prove a level-appropriate party can win without consumables.
+
+## Packet 6 — performance measurement
+
+Measured on the cloud software canvas at 800×811 CSS, DPR 1.25. `E.view.scale` is the screen scale, not the render scale; canvas sizes below show the render backbuffer. 100% and 0.7× are explicit; adaptive is the opt-in path.
+
+| Scene | Render scale | Avg frame | FPS | p95 | Canvas |
+|---|---:|---:|---:|---:|---:|
+| Oakhaven | 100% | 24.56 ms | 40.7 | 33.4 ms | 1000×1014 |
+| Oakhaven | 0.7× | 16.67 ms | 60.0 | 16.7 ms | 700×710 |
+| Oakhaven | adaptive (opt-in) | 19.44 ms | 51.4 | 33.4 ms | 800×811 |
+| Whisper-Grove | 100% | 23.75 ms | 42.1 | 33.4 ms | 1000×1014 |
+| Whisper-Grove | 0.7× | 16.67 ms | 60.0 | 16.8 ms | 700×710 |
+| Whisper-Grove | adaptive (opt-in) | 21.59 ms | 46.3 | 33.4 ms | 900×913 |
+| Boss battle | 100% | 20.65 ms | 48.4 | 33.4 ms | 1000×1014 |
+| Boss battle | 0.7× | 16.67 ms | 60.0 | 16.8 ms | 700×710 |
+| Boss battle | adaptive (opt-in) | 17.28 ms | 57.9 | 16.8 ms | 900×913 |
+
+This is a current measurement, not an A/B against the roadmap’s older ~30 FPS reference on a different viewport. No new renderer change was made; the existing low-res bloom, culling, cached sprites, 60 FPS cap, and opt-in adaptive resolution path remain. 100% render scale misses the 60 FPS target in this environment; 0.7× holds it, and adaptive recovers the battle and part of Oakhaven.
+
+## Packet 7 — accessibility and phone
+
+- Added a `Text size` option (100% / 115% / 130%), applied through `--text-scale` to dialogue, choices, journal, and ending text. Verified 1.3 applied through the actual Options select.
+- Added a `Reduced motion` option; default is the system `prefers-reduced-motion` value. It disables engine shake, lowers flash intensity, and snaps camera moves. Verified the option toggles `body.reduce-motion` and the option value.
+- Added visible `:focus-visible` outlines for buttons, links, selects, inputs, and textareas; the canvas keeps a visible focus ring when focused.
+- Added 44×44 px minimums for choices and battle/command/touch controls on coarse pointers and at ≤640 px.
+- Added the screen-reader fallback sentence: “Resonance is a visual game; the journal and dialogue are readable below,” linked from the canvas with `aria-describedby`.
+- 360×640 checks: dialogue box scrollWidth/clientWidth 360/360; four choices 44 px tall, all inside the viewport; battle command buttons 44 px tall; no horizontal document overflow.
+- Menu at 360×640: Character, Journal, Map, and Options each had `scrollWidth == clientWidth` and scroll only vertically.
+
+![Phone dialogue](screenshots/night1/phone-360-dialogue.png)
+
+![Phone battle](screenshots/night1/phone-360-battle.png)
+
+Not checked: a physical phone, real touch gestures, iOS/Android browser chrome, or a screen reader. The phone checks were viewport and DOM metrics in the cloud browser.
+
+## Packet 8 — co-op smoke test
+
+Same-device co-op over the bundled BroadcastChannel path, two browser tabs:
+
+- Host created a room; guest joined with the six-letter code: **pass**.
+- Host saw `guestActor: true`, `peer: "Guest2"`; guest saw `hostActor: true`, `peer: "Host2"`: **pass**.
+- Guest pack remained `tonic: 2, pellets: 2` while the host had `tonic: 2, pellets: 3`: **pass**.
+- Host save stayed `name: Host2, calling: blade, v: 2`; guest save was `name: Guest2, calling: archivist, v: 2`: **pass**.
+- Guest left; host reported `connected: false`; guest rejoined the same room; host and guest both reported connected and host/guest actors again: **pass**.
+- Shared battle (Night One run): the host was in `mode: battle` at round 1, while the guest stayed `mode: play`, `hostBattle: null`, no battle banner. That was a **failed/limited** item at the time. It is superseded by the follow-up below, where the guest joins the battle as a party member and commands their own turns.
+
+The public PeerJS broker was not tested; same-device BroadcastChannel was used deliberately so the test had no network dependency. The transport itself was not rewritten.
+
+## Packet 9 — release hygiene and morning report
+
+Updated `README.md` with the current status, complete controls, v1/v2 save behavior, guest save key, co-op limitation, text-size/reduced-motion options, and known issues. Updated the lore index earlier in the work (not during this pass). No push, merge, deploy, or PR.
+
+### Final checks
+
+| Check | Command | Result |
+|---|---|---|
+| Content graph | `node tools/resonance/validate.mjs` | exit 0; 20 trees, 183 nodes, 18 NPCs, 8 quests, 8 zones, 7 enemies, 4 endings |
+| Syntax | `node --check` every `js/resonance/*.js` | exit 0 |
+| Whitespace | `git diff --check` | exit 0 |
+| Route | fresh browser chronicle to `bookone` ending | pass with API-accelerated battles |
+| Save migration | v1 → v2 in browser | pass |
+| Boss phases | four synthetic phase triggers + counters | pass |
+| Phone | 360×640 dialogue/battle/menu | DOM checks pass; no physical phone |
+| Co-op | host/guest/pack/reconnect/battle | presence, pack, reconnect pass; guest battle control implemented and smoke-tested below |
+| Performance | frame-time sampling | table above; 100% below 60 FPS |
+
+### Files changed this session
+
+- `tools/resonance/validate.mjs` (new)
+- `NIGHT-REPORT.md` (new)
+- `js/resonance/content.js` (crates stage fix; catacombs wiring; Vane partial-ring hint; recaps/arrival prose)
+- `js/resonance/game2d.js` (save v2/migration, guest save key, boss phases, Lyra ally, dynamic epilogue, catacombs trigger, co-op guest battle party/view/command path)
+- `js/resonance/net.js` (co-op hello payload, battle snapshots, guest command channel, drop fallback)
+- `js/resonance/ui2d.js` (bossbar phase notes, text-size/reduced-motion options, guest key on join, guest battle command seat)
+- `js/resonance/engine2d.js` (reduced-motion support)
+- `css/resonance.css` (text scale, focus, touch targets, screen-reader class)
+- `index.html` (fallback sentence, version bumps)
+- `README.md` (status, controls, save/co-op notes, known issues)
+- `screenshots/night1/` (Oakhaven, battle, phone dialogue, phone battle)
+
+Existing uncommitted files were preserved; no reset, clean, checkout, commit, push, merge, deploy, or PR was performed.
+
+### Known failures / limitations
+
+- 100% render scale is below 60 FPS on the cloud software canvas (Oakhaven 40.7, Whisper-Grove 42.1, boss battle 48.4). 0.7× holds 60; adaptive is opt-in and does not fully recover Oakhaven/Grove in this sample.
+- Co-op battle control is host-authoritative. The guest can attack, guard, use their calling ability, and sing on their turn; items and flee remain host-side. Attack and guard were exercised in the two-tab smoke; song and ability paths are implemented but were not part of that smoke. The public PeerJS path was not re-tested.
+- The route and boss proofs used API-driven test setups and accelerated battles. They prove reachability and phase logic, not a normal-difficulty no-consumable win.
+- The preview host’s `manifest.webmanifest` 403 remains.
+- Main codex beats erased by a pre-M2.4 load are rebuilt from the `mq` stage. Side entries are recovered only when their ids still exist in the old `unlocked` array; a save already resaved by the old filter cannot recover them.
+- The browser test chronicle replaced the local autosave during route testing. Repository files and existing worktree edits were not reset; no repository file was deleted. The test browser save is a test state, not a user-facing release save.
+- No physical phone or screen-reader validation was possible in this environment.
+
+### Night Two — M2.1 visual identity
+
+The first Night Two packet gives the three canon-spine zones their own visual language without new image assets:
+
+- `paint.js` gained `vault`, `silver`, and `tomb` ground biomes, plus `root_cluster`, `root_barrier`, and `hush_lamp` props.
+- The Root-vault uses brass-and-root glass ground, broken slabs, root clusters, amber work-lights, green casing light, and drifting embers.
+- The Deep Woods uses a silver ground field, pale vertical trunks, silver-willow canopies, low silver light, and fireflies.
+- The Mausoleum uses a violet marble field, concentric choir soundings, a ring of violet hush-lamps, tomb-side lamps, and rising motes.
+- Weather support in `engine2d.js` now includes `embers` and `motes` alongside the existing leaves, petals, fireflies, and rain.
+
+Runtime checks: all three maps build with their interaction anchors intact (Root-vault 29 objects/18 lights; Deep Woods 56/11; Mausoleum 34/15), the browser showed the expected `ember`, `firefly`, and `mote` particles in the three zones, and the gate transitions into the Root-vault and Deep Woods were re-checked after their arrival points moved. A full API-driven route then ran Lyra → Harrow → Kaelen → the Depot coil → golems → pumps/Part Three → Aegis → press/Malting → Weaver/Part Four → tank → tombs → Wearer → `heraldFinal` without a step error, ending at stage 17 with `ended = 'bookone'`, `mode = 'ending'` and `mqDone` true. The only console errors were the known `manifest.webmanifest` 403.
+
+A later review pass kept the three identities but simplified how they are painted: one `BIOMES` table now drives base, wash and tones (the separate maps are gone); the dedicated `tombTile` was deleted in favour of the shared `stoneTile` with violet tones; the Root-vault root props share one `feather` edge helper; and the three drifting-weather kinds share one `DRIFT` table and one spawn path. The validator and syntax checks still pass, and all eight zones still build with distinct mean colours. No new zones, props, assets or mechanics were added.
+
+A browser screenshot pass now covers the three entries, the Root-vault mid-path and casing approach, the Deep Woods camp and Kestrel, and the Mausoleum nave and choir. It found and fixed five visual faults: ground plazas were painted over the roads, so the walking line was invisible; the Root-vault barrels formed a wall across the central path and its boss barrier reused a rectangular hedge sprite; the Kestrel sat on the Deep Woods road with no hull collision; and the silver ground texture read as rain. The roads now paint over plazas, the barrels and root clusters sit clear of the path, Kestrel moved west with a hull collider, the arrival points clear the gatehouse sprites, and the three zones read as distinct places. Screenshot evidence is in `screenshots/m2/`.
+
+### Night Two — M2.2 side-quest parity
+
+The second Night Two packet gives the three canon side quests their book mechanics, inside the existing dialogue, quest, interactable and input systems.
+
+- **Tomas — The Ringing Wood.** The Reach now has a gust cycle (nine seconds of wind, then roughly half a minute of quiet) and a scree of loose stones at the foot of the chalked bough. Any of the three canonical covers works: wool wraps (three quiet strikes from one fleece bundle), a live gust (`A gust takes the note and carries it off`), or a thrown stone that buys three quiet strokes while the hounds worry it. A stroke with no cover rings: it alerts or spawns a hound, and a hound in chase within sixteen cells of the tree inside fourteen seconds makes Tomas call the felling off with two falling notes, sends the dog away, resets the kerf, and closes the bough until the next rest. The bough prompt names the gust and the call-off.
+- **Ada — the late Kaelen path.** Kaelen offers the reed in `coil`, `charts`, `plan`, `promise` and `after`, not only in the early nodes. Taking it keeps `reed_via = 2`, advances the reed quest, and Ada's cut scene still credits the engineer.
+- **Bettany — Telling the Bees.** The murmur now has a real noise budget: standing is silent, walking adds 3.1, a dodge or a swing adds 5.4, a recent hit adds 2.6, and a hound in chase within about five cells adds 3.2. A skep accepts the news only below 5.2 noise and within 2.4 cells; a noisy attempt gets its own refusal and writes no skep bit. `N` murmurs at the nearest skep, `E` still works, and the prompt shows `N`.
+
+Runtime checks in the live page, through the game API: the stone path set distraction 3 and felled the bough with a log; the gust path felled it; a gust allowed to expire produced a ringing stroke and a hound; wool bound three wraps and then felled; a ringing stroke armed the hound watch, and the call-off set `tomas_called_off`, cleared the kerf, removed the hound, refused further strokes and cleared on rest. A skep murmur succeeded at noise 0, refused at noise 5.4 without writing a bit, and also ran from the `N` key. All five late Kaelen nodes carried the reed choice, and the `coil` route produced `reed_via = 2`, `reed_note = 1` and reed stage 1. Both Ada routes were re-run: Tam gave `reed_via = 1` and the hum, and the turn-in set `reed_done`, paid eight sovereigns and the honey, with the engineer line present in Ada's cut text. Prompt checks showed `N — Murmur the news to the skep`, `N — Too loud — stand still to murmur`, `E — Strike the iron-bough — the gust will cover it`, and `E — Throw a stone to draw the hounds off`. The validator still reports 8 zones, 20 trees, 183 nodes, 18 NPCs, 8 quests, 7 enemies and 4 endings; the only console error was the known `manifest.webmanifest` 403.
+
+### Night Two — M2.3 camp life
+
+M2.3 adds `CAMP_LINES` to the content table: thirty short lines, five speakers in each of six phase buckets. Part Three has early, mid and late lines for the Kestrel camp in Whisper-Grove; Part Four has early, mid and late lines for the fire in the Deep Woods. Each phase includes Lyra, Kaelen, Vane, Tobiah and Mags, and the phase rolls over at the press/Weaver, tank patch and tombs/choir beats.
+
+`campLine()` selects the part and phase, cycles through the five speakers, and returns a single `who: line` toast. It now requires the player to be within 300 px of the Kestrel landing in `grove` (Part Three) or the camp fire in `deepwoods` (Part Four). `updateAmbient()` uses a 12–20 second camp cadence inside those radii; outside them, ordinary zone ambience stays at 26–44 seconds, so both parts keep their atmospheric lines. The line index resets for a new game and at both part transitions. No new NPCs, props, maps, save fields or lore were added.
+
+Checks:
+
+- content validator: 8 zones, 20 trees, 183 nodes, 18 NPCs, 8 quests, 7 enemies, 4 endings; exit 0;
+- `node --check js/resonance/content.js` and `node --check js/resonance/game2d.js`;
+- `git diff --check`;
+- live-page API runs for Part Three stages 9, 10 and 12 and Part Four stages 13, 15 and 16 each returned all five speakers in order; the first lines were `Lyra: The Kestrel is down safe…`, `Lyra: The Cloister has gone quiet…`, `Lyra: The names are going home…`, `Lyra: The Mausoleum is north…`, `Lyra: The choir door is opening…` and `Lyra: The ring of lamps is waiting…`;
+- live-page gating runs drove the real `RES.GAME.update()` loop with a due ambient timer: at the grove landing and the Deep Woods fire, five `.toast` elements appeared for Lyra, Kaelen, Vane, Tobiah and Mags in order; at the Sunken Court and the north road, the normal zone line appeared instead (`A statue turns its head…`, `Silver willow fronds…`) with 40.9 s and 30.4 s ambient timers;
+- the original Mausoleum save remained at `mausoleum` [920.96370748129, 1002.5218516446203] after the browser checks.
+
+These are connective camp lines using the existing party; they add no new lore.
+
+### Co-op guest battle control (Packet 8 follow-up)
+
+The guest is now a real party member in the host's turn-based battle. The host stays authoritative; the guest receives a view-only battle state over the existing `res.snap` channel, renders the normal battle UI, and sends one resolved command per turn over `res.cmd`.
+
+Implementation:
+
+- `startBattle` adds `p_guest` when a host is linked and the guest actor exists, using the guest's hello payload (name, calling, level, known songs, HP).
+- `snapshotState` carries a `battle` view; the guest rebuilds `G.battle` locally as `viewOnly`, so it never runs the host's battle loop. The host's camera and actor drawing skip the guest's view-only copy.
+- Guest commands: attack, guard, ability and song. `battleCommand`, `battleSong`, `battleTarget` and `battleBack` branch to guest senders. `battleItem` refuses because the guest's pack stays on the guest's own chronicle, and flee remains host-only.
+- The host validates turn ownership, living target, song ownership and voice cost in `guestBattleCommand`, then resolves with the existing engine. The host UI shows `Waiting for <guest>` and the host API refuses to command the guest's character.
+- If the link drops, or the guest's turn exceeds 20 seconds, the host guards for them instead of softlocking the battle.
+- Party HP and voice sync back to the guest actor and through snapshots to the guest's own player.
+
+Smoke test: same-device BroadcastChannel co-op, two tabs, a real `startBattle` against a hound. Room `F9BJ6N`.
+
+- Host party contained `HostSeat` (level 1, 120/120) and `GuestSeat` (level 3, 77/88, 60/60 voice) as `p_guest`: pass. The guest's level, HP, max HP and voice came through the hello payload rather than defaulting to level 1 and 40 voice.
+- Guest battle UI was visible with cards `HostSeat` and `GuestSeat`, buttons `Attack`, `Song`, `Ability`, `Guard`, and the footer `Your turn.`; no `Item` or `Flee`: pass.
+- Host command hijack check: calling the host's `battleCommand('guard')` on the guest's turn left the phase at `command`, active `GuestSeat`: pass.
+- Guest attack through the guest UI: log `GuestSeat strikes Cacophony Hound.`; hound HP 70 → 50 (20 damage); the guest's view received the same hit and HP 50: pass.
+- Guest guard through the guest UI: host phase became `anim` with active `GuestSeat`; the guard resolved with `guard: 1` and the log `GuestSeat will take less from the next blow.`: pass.
+- HP sync: host guest actor 67 == battle guest member 67 == guest's own player 67, with level 3, max HP 88 and 60 voice still in place: pass.
+- No page errors or console errors; only the known 403 fetches were filtered. The test chronicle used the host and guest save keys, and the previous localStorage values were restored (both absent before the test).
+
+Not part of this smoke: song and ability commands were implemented but not exercised end-to-end; items and flee stay host-side; the public PeerJS path was not re-tested; no human balance pass was done. The guest's song cost uses the base cost, not the guest's own skill/charm discounts.
+
+### Night Two — M2.4 codex and journal
+
+M2.4 makes the codex follow the chronicle's order and gives every part one orientation card in the journal.
+
+- Codex progress now has its own persisted track, `G.codex`. Codex ids previously shared `G.unlocked`, and `restore()` filtered that array to real zones, so every codex entry was silently dropped on load. Saves now write `codex`; restore keeps zone ids and codex ids separately, uses codex ids left in older `unlocked` arrays when the new track is absent, then replays the main-story beats for the save's `mq` stage.
+- `CODEX_BEATS` maps the 17 main entries to their earliest `mq` stage: `oakhaven` 0; `hedge`, `narrow`, `rite`, `lyra` 1; `flume`, `cacophony` 2; `glass`, `kaelen`, `tobiah` 3; `root` 5; `kestrel` 8; `sable`, `grove` 9; `catalogue` 12; `deepwoods` 13; `mausoleum` 16. `syncCodex(stage)` runs from `startQuest`/`stageQuest` for `mq` and quietly on restore. Existing contextual `g.unlock()` calls remain for side entries.
+- Four existing unlock ids had no card (`tobiah`, `ada`, `bees`, `tomas`); `deepwoods` and `mausoleum` were added so Part Four has codex beats. All 24 entries now appear in `CODEX_ORDER` in story order. The validator fails on an unknown or duplicate order id, a codex entry missing from the order, an invalid beat stage, a missing recap, or an unlock id without a card.
+- `JOURNAL_RECAPS` has Part One–Four. `journalRecap()` selects the part from the `part4`/`part3` flags or the `mq` stage, and the journal renders one `.journal-entry.recap` card above the quest entries. The codex header shows `n of 24` and says main entries open in story order.
+- The six new codex bodies and four recap cards are `[PROPOSED]` connective prose built only from facts already in the dialogue, quests and ending. No new named characters, zones, callings, endings, art or dependencies were added.
+
+Checks:
+
+- content validator: `{"dialogueTrees":20,"dialogueNodes":183,"npcs":18,"quests":8,"zones":8,"enemies":7,"endings":4,"codex":24}`, exit 0;
+- `node --check` on `content.js`, `game2d.js` and `ui2d.js`: exit 0;
+- regression harness: 18/18 checks passed, including a codex roundtrip with a side entry and a legacy `unlocked` migration case;
+- `git diff --check`: exit 0;
+- live browser, fresh chronicle: initial codex was `[oakhaven]`. Stage additions were exactly `1: hedge, narrow, rite, lyra`; `2: flume, cacophony`; `3: glass, kaelen, tobiah`; `5: root`; `8: kestrel`; `9: sable, grove`; `12: catalogue`; `13: deepwoods`; `16: mausoleum`. At stage 16 the codex held all 17 main entries, no side entries were falsely unlocked, and `codexList()` matched `CODEX_ORDER`;
+- save persistence: `serialize()` wrote 17 codex ids; both `restore()` and an actual `load()` from localStorage kept all 17. A legacy object with no `codex` key, codex ids in `unlocked`, and `mq` stage 9 restored 14 entries (the migrated ids plus beats through stage 9) with no errors. The regression harness now locks both paths: a stage-9 roundtrip retains a side entry, and a legacy save with `ada` in `unlocked` migrates it while only real zones remain in `unlocked`;
+- journal: Part One → Two → Three → Four returned the titles `Part One — The Rite`, `Part Two — The Greening`, `Part Three — The Forgetting`, `Part Four — Coda`; the live journal showed the Part Four recap under `the story so far` with two entries (recap plus the main quest);
+- codex UI: 24 cards, 17 unlocked, header `17 of 24 entries in the chronicle. Main entries open in story order; side roads open as you walk them.`; Oakhaven was open and Ada Pellow was still locked;
+- no page errors; the only console errors were the known `manifest.webmanifest` 403s. The test save keys were restored. The journal/codex UI was visually checked at 1440×900 and 390×844: the recap card stayed inside the menu column at both widths; the codex progress line wrapped to two lines at 390px without overflow. The original 11px italic progress line read too faint at desktop, so `.codex-progress` is now 12px normal with stronger contrast. Screenshots: `screenshots/m2.4/journal-desktop.png`, `codex-desktop.png`, `journal-narrow.png`, `codex-narrow.png`.
+
+### Night Two — M2.5 audio pass
+
+M2.5 adds the missing layers to the existing WebAudio score. It uses no audio files, samples or dependencies; everything is synthesized in the current audio IIFE.
+
+- `engine2d.js` now has an eight-entry `BEDS` table. Each zone has its own filter type/frequency, bed gain and three-note pad intervals: `oakhaven` hearth and rain, `reach` wet grass, `depot` brass and steam, `grove` drowned marble, `deepgrove` old green, `rootvault` root and glass, `deepwoods` silver willows, and `mausoleum` choir stone. `setZone()` crossfades the filtered wind bed, pad gain and pad oscillator frequencies over roughly two seconds.
+- A `battleG` pulse bus sits under the existing generative score. `setBattle(true)` starts a low root-and-fifth pulse at roughly 130 BPM; battle start, victory, defeat, normal end, guest battle start/end, title return and zone loads turn it off or on as appropriate. The generative chords and random notes continue unchanged.
+- The existing `boss` effect is now a short three-note motif over a low thump and filtered noise. Boss start functions call it; the ordinary battle entrance no longer double-fires the same sting. The generative score is still the bed under it.
+- Asset query versions were bumped: `engine2d.js?v=21`, `game2d.js?v=27`, `ui2d.js?v=24`.
+
+Checks:
+
+- `node --check` on `engine2d.js`, `game2d.js` and `ui2d.js`: exit 0;
+- content validator: 8 zones, 20 trees, 183 nodes, 18 NPCs, 8 quests, 7 enemies, 4 endings, 24 codex entries; exit 0;
+- regression harness: 18/18 checks passed;
+- `git diff --check`: exit 0;
+- live browser with a real user gesture: AudioContext `running`; all eight zones returned their expected bed names with `started: true`; `setBattle(true)` returned `battle: true`, `setBattle(false)` returned `battle: false`; a real `startBattle` against a Reach enemy also returned `battle: true`, and `UI.battleEnd()` returned it to `false`; `boss()` raised no error;
+- no page errors; the only console errors were the known `manifest.webmanifest` 403s. The test save keys were restored. This was an AudioContext/state check, not a listening test: the synthesized balance and timbre still need a human audition.
+
+### Close-out — final checks and release notes
+
+The Night Two queue is complete. `RELEASE-NOTES.md` records the M2.1–M2.5 changes, compatibility notes, verification, and open limitations.
+
+Final checks, 29 November 2026:
+
+- `node --check` on all nine `js/resonance/*.js`: exit 0;
+- content validator: 8 zones, 20 dialogue trees, 183 nodes, 18 NPCs, 8 quests, 7 enemies, 4 endings, 24 codex entries; exit 0;
+- regression harness: 18/18 checks passed, including the Book One route, v1 split-zone and codex migration, and the v2 roundtrip; exit 0;
+- `git diff --check`: exit 0;
+- local page served over HTTP: 200; no game code changed after the M2.5 live audio check.
+
+Release candidate ready: **no**. The content and automated checks pass, but 100% render scale remains below 60 FPS on the cloud software canvas, and neither the combat balance nor the synthesized audio mix has had a human pass. Close-out does not waive those gates.
+
+### M3 — Combat and callings baseline audit
+
+[`M3-COMBAT-AUDIT.md`](M3-COMBAT-AUDIT.md) records the six level-1 calling stat lines, the current battle abilities, the 3 × Cacophony Hound calibration encounter, boss HP/phase behavior, and the field/command guard formulas.
+
+Key findings:
+
+- Five of six battle abilities share the same 2.2× damage resolver. Blade's Glass Cut is a no-op because the command path does not pass it a target; only the Cantor's Tending Chorus has a distinct effect (free 28-point party heal).
+- The Corsair's starting pistol has no item definition and silently falls back to the Short Sword. Off-hand DEF and weapon speed are also unused.
+- At audit time all six printed calling passives lacked dedicated implementations, and `s_grace` added a shield that `damagePlayer()` never read. M3.1 implements the Glass-Hand and Cantor passives and makes the shield soak damage; M3.2 implements the other four.
+- The battle builder used to clamp every level-1 boss to 542 HP, erasing the authored 560–880 HP differences. That clamp has been removed, so each boss now keeps its own level-scaled pool (Aegis 560, Golems 620, Weaver 700, Wearer 880 at level 1). The Weaver's thread phase never sets a boss shield, and ability `stagger` does not skip a turn.
+- The regression harness proves route and save reachability, asserts each boss's battle HP against its authored pool, drives real battle commands with pinned RNG, and (after M3.2) simulates the shared three-hound encounter for all six callings. Those outcomes are a contract measurement, not a win-rate or balance verdict.
+
+The audit itself was read-only. Live-page checks created a fresh chronicle for each calling, read the generated battle party/foe values, executed one ability per calling, and restored localStorage. The only console errors were the known `manifest.webmanifest` 403s. The M3.1 repair that followed is recorded below.
+
+### M3.1 — Combat contract repair
+
+**Complete.** The harness grew from 19 to 29 checks, all passing. New checks pin `Math.random`, start battles through the public API, hand the player a turn and resolve commands through the real animation timer. They cover Glass Cut's target and damage, every calling ability's target step, voice cost and rest, the Boarding Pistol, the Weaver thread shield, stagger losing a turn, guard absorb counts, Cantor's Grace soak, off-hand DEF, the Cantor song discount and the Glass-Hand third-hit shard.
+
+Fixes, with no damage numbers tuned:
+
+- Glass Cut now enters the target flow and deals the same `ATK × 2.2` as the other damaging abilities. Each calling has its own ability id and a provisional voice cost plus turns of rest: Glass Cut 9/2, Tending Chorus 14/3, Riposte 8/2, Read the Name 10/3, Glass-Fire 12/3, Quarry Blow 8/3.
+- The Corsair's `pistol` is now a real Boarding Pistol (15 damage, 62 reach, matching the old fallback), so battle ATK comes from the item instead of a silent sword.
+- The Weaver's thread phase raises `bossShield` and cutting both threads clears it; `stagger` now consumes the actor's turn.
+- Iron Guard absorbs two hits in command battle, Cantor's Grace's 40-point shield soaks field damage, off-hand DEF counts in both surfaces, Cantor songs cost a fifth less voice, and Glass-Hand's third light hit adds the existing 4-point shard cut in command battle.
+
+### M3.2 — Owed contract completion
+
+**Complete.** The five contracts listed as still owed after M3.1 are implemented and covered by the harness, which grew from 29 to 35 checks. No existing damage number was tuned. The full mechanics, guard/DEF surface table and the six-calling encounter matrix are in [`M3-COMBAT-AUDIT.md`](M3-COMBAT-AUDIT.md#m32--owed-contract-completion).
+
+- **Quick Hands:** field dodge costs 25% less on top of Nine Lives and loads the pistol; the next landed pistol attack adds the existing 4-point glass cut. In command battle the Corsair starts loaded, Guard reloads, and the next landed attack spends the shot.
+- **The Ledger:** the Clerk's command turn previews every living foe's foretell for the round in the log; first sight of an enemy type records its bestiary line. The preview does not advance a boss phase or spend the enemy's target roll.
+- **Glass-fire:** field heavy attacks burn for 3 seconds at 3/s; the Glass-Fire ability burns for 3 rounds at 3/round; Quiet and swarm enemies deal 20% less to the Penitent in both surfaces.
+- **Load-Bearing:** field guard survives the first heavy blow at 1 stamina; command guard gains a second charge.
+- **Weapon speed:** field swing duration now divides by the weapon's speed; damage is unchanged. Command turn order still uses calling speed.
+- **Guard/DEF split:** documented rather than unified. Field is held/stamina/percentage armour; command is charges/voice/flat subtraction. Iron Guard's stamina reduction and heavy-blow block are field-side; its second charge is command-side.
+- **Encounter simulation:** the harness runs the shared 3-hound level-1 fight for all six callings. With the fixed policy the results are Blade W6 72 HP, Cantor L4 0 HP, Corsair W6 56 HP, Clerk L3 0 HP, Penitent W4 123 HP, Quarry W4 131 HP. These are contract measurements, not a balance verdict; the two losses are consistent with the audit's low-HP, low-mitigation warning.
+- **Harness:** 35/35 checks pass. The new field tests exposed a latent `const dt` reassignment in the hitstop path that would throw on the first field hit; it is now `let dt`.
+
+Still open: calling-specific story solutions in at least three main-story scenes, encounter packs, a difficulty option, and a boss retry path. No damage tuning has been done.
+
+### Next packet
+
+**M3.2 — Calling identity, story half.** Add calling-specific solutions in at least three main-story scenes, then encounter packs that ask for guarding, positioning, song timing, or target priority; no new zones, dependencies, or external art.
+
+## Definition-of-done status
+
+- [x] validator passes
+- [x] fresh chronicle reaches the Book One ending (API-driven proof)
+- [x] all three canon side quests proven, including both Ada paths (API-driven browser tests in the M2.2 pass)
+- [x] v1 save migrates
+- [x] each of the four bosses has a distinct phase and answer
+- [x] phone viewport usable in DOM checks
+- [x] co-op reported as pass, blocked, or failed with evidence — transport/pack/reconnect pass; guest battle control added and smoke-tested above
+- [x] `NIGHT-REPORT.md` complete
+- [x] no push or deployment happened (the later M3 close-out was merged into local main)

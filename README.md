@@ -4,6 +4,8 @@ A standalone HD-2D chronicle in the Resonant Reach. Painted in code, played in t
 
 Resonance is a turn-based RPG of the Reach: six callings, songs that change the room, a town inside a hedge that eats its own noise, quests, crafting, co-op and a final choice with three endings. The classic 2.5D game is a separate project.
 
+**Status (29 November 2026):** Book One is playable from a fresh chronicle to its ending. The Night One release-candidate pass added a content-graph validator, save v2 with v1 migration, route guardrails, distinct boss phases, measured frame-time checks, text-size/reduced-motion options, and a phone pass at 360×640. Night Two is complete: all eight zones have authored palettes, weather, and synthesized ambient beds; the three canon side quests have their full mechanics; camp dialogue, story-order codex entries, four journal recaps, and battle/boss music layers are in. M3's baseline audit, M3.1 contract repair and the M3.2 calling-mechanics pass are recorded too: abilities now target and pay voice, the Corsair has a real pistol, boss phases and stagger work, the four remaining callings have runtime passives, guard/DEF are documented per surface, and the harness runs 35 checks including a six-calling hound simulation. See [`RELEASE-NOTES.md`](RELEASE-NOTES.md) for the Night Two summary, [`RESONANCE-ROADMAP.md`](RESONANCE-ROADMAP.md) for the plan, and [`NIGHT-REPORT.md`](NIGHT-REPORT.md) for checks and open limitations.
+
 ## Play
 
 The app is plain HTML, CSS and JavaScript with no build step. Serve the repository root over HTTP (opening `index.html` from the filesystem is not enough for every browser):
@@ -14,24 +16,42 @@ python3 -m http.server 8080
 ```
 Then open <http://localhost:8080>. Any static host will do the same. A modern browser with Canvas2D/WebGL is recommended.
 
+## Checks
+
+No build step is required. From the repository root:
+
+```bash
+node tools/resonance/validate.mjs   # content graph and anchor references
+node tools/resonance/regress.mjs    # routes, saves, boss HP, battle moves and the six-calling hound simulation
+```
+
+The regression harness runs the real game logic in a Node VM; it needs no browser or npm install.
+
 ## Controls
 
 | Action | Key |
 |---|---|
 | Move | W A S D |
 | Look / aim | Mouse |
-| Strike | Left mouse |
-| Heavy | Hold left mouse |
+| Strike / heavy | Left mouse / hold left |
 | Guard / parry | Right mouse |
-| Dodge roll | Space |
 | Songs | Q |
+| Dodge roll | Space |
 | Interact | E |
-| Lock on | Tab |
+| Begin battle | Walk into a Cacophony |
+| Battle commands | Mouse, or 1–6 |
 | Tonic | 1 |
 | Honey | 2 |
 | Companion | F / X |
 | Menu | Esc |
 | Map | M |
+| Journal | J |
+| Pack | I |
+| Skills | K |
+| Craft | R |
+| Codex | L |
+| Co-op | P |
+| Options | O |
 
 ## What is inside
 
@@ -44,10 +64,19 @@ Start at [`lore/README.md`](lore/README.md) for the archive index. The main read
 
 ## Saves and co-op
 
-Saves live in the browser’s local storage for this origin. Clearing site data removes them. **Play Together** uses a six-letter room code over the bundled PeerJS transport; both players need the page open and a network path to the public PeerJS broker.
+Saves live in the browser’s local storage for this origin. Clearing site data removes them. Saves are v2; v1 saves load without losing quests, flags, inventory or position, and out-of-range quest stages are clamped. A co-op guest writes a separate guest chronicle, so joining with a fresh guest does not overwrite the host’s save. **Play Together** uses a six-letter room code over the bundled PeerJS transport; two tabs on one device can use the BroadcastChannel path, and both players need the page open for the public PeerJS path. Reconnect after a dropped link is supported by the transport. Shared battles are host-authoritative: the guest joins the host’s battle as a party member and calls their own attack, guard, calling ability, or song on their turn. The guest’s pack stays with their own chronicle, so items and the retreat call remain the host’s. Attack and guard were smoke-tested over the same-device BroadcastChannel path; the public PeerJS path was not re-tested in that pass.
 
 ## Credits and status
 
 See [`CREDITS.md`](CREDITS.md). The project’s code and art provenance are recorded there honestly, including the parts that are unverified. The story archive marks draft and proposal documents rather than silently treating them as canon.
+
+### Known issues
+
+- The preview host returns `403` for `manifest.webmanifest` even though the file exists; this does not block play.
+- Adaptive resolution is opt-in and off by default. At 100% render scale the cloud software canvas measured below 60 FPS in Oakhaven and Whisper-Grove; 0.7× held 60 FPS in the Night One sample.
+- Co-op host/guest presence, guest pack isolation, reconnect, and guest battle commands were checked on the same device over BroadcastChannel. The guest can attack, guard, use their calling ability, and sing; attack and guard were exercised, while song and ability were implemented but not smoke-tested. Items and flee stay host-side. The public PeerJS path was not re-tested.
+- The Night One route proof used the browser game API to drive interactions and accelerated boss battles; it was not a human balance playthrough.
+- The M2.5 ambient and battle layers were verified by AudioContext and state checks, not a human listening pass; their balance and timbre remain unaudited.
+- Calling-specific story solutions, encounter packs, a difficulty option and a boss retry path remain M3 work; no damage tuning has been done.
 
 This is a preservation and continuation build: the app is playable, and the world is here to build on.

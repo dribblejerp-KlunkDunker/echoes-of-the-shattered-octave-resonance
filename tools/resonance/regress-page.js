@@ -1,0 +1,927 @@
+// Runs inside the live Resonance page. regress.mjs injects this file with
+// Runtime.evaluate and reads the returned { ok, checks } object.
+//
+// The route is API-driven and the boss victories are forced. It proves the
+// spine and quest gates, not combat balance. Combat checks cover the four boss
+// HP pools, ability targeting/costs, guard, stagger and phases. Story nodes are opened through
+// the same G.dialogue shape the game's internal openStory() uses, because the
+// public API does not expose that helper and the route needs to start each
+// post-boss scene after forcing the victory.
+(async () => {
+  const R = window.RES.GAME, C = R.C, G = R.G, UI = window.RES.UI;
+  const checks = [];
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const detail = value => value == null ? '' : String(value);
+  const assert = (ok, message) => { if (!ok) throw new Error(message); };
+  const eq = (a, b, message) => {
+    if (JSON.stringify(a) !== JSON.stringify(b)) {
+      throw new Error(message + ': expected ' + JSON.stringify(b) + ', got ' + JSON.stringify(a));
+    }
+  };
+  const check = (name, fn) => {
+    try { checks.push({ name, ok: true, detail: detail(fn()) }); }
+    catch (err) { checks.push({ name, ok: false, detail: err && err.message ? err.message : String(err) }); }
+  };
+  const checkAsync = async (name, fn) => {
+    try { checks.push({ name, ok: true, detail: detail(await fn()) }); }
+    catch (err) { checks.push({ name, ok: false, detail: err && err.message ? err.message : String(err) }); }
+  };
+  const waitFor = async (fn, ms) => {
+    const end = Date.now() + (ms || 3000);
+    while (Date.now() < end) {
+      if (fn()) return true;
+      await wait(40);
+    }
+    return false;
+  };
+  const inBounds = (zone, pos) => !!zone && Array.isArray(pos) && pos.length === 2 &&
+    Number.isFinite(pos[0]) && Number.isFinite(pos[1]) &&
+    pos[0] >= 0 && pos[1] >= 0 && pos[0] <= zone.w && pos[1] <= zone.h;
+
+  R.newGame('Regression', 'blade', {}, null);
+  UI.startPlay();
+
+  // ---------------------------------------------------------------- zones
+  const expectedZones = ['oakhaven', 'reach', 'depot', 'grove', 'deepgrove', 'rootvault', 'deepwoods', 'mausoleum'];
+  check('zones: eight-zone set', () => {
+    eq(Object.keys(C.ZONES).sort(), expectedZones.slice().sort(), 'zone keys');
+    return expectedZones.length + ' zones';
+  });
+
+  check('zones: all build at their entry', () => {
+    const problems = [];
+    for (const key of expectedZones) {
+      const def = C.ZONES[key];
+      if (!def) { problems.push(key + ' missing'); continue; }
+      try {
+        R.loadZone(key, def.entry[0], def.entry[1]);
+      } catch (err) {
+        problems.push(key + ' threw: ' + err.message);
+        continue;
+      }
+      if (G.zoneKey !== key) problems.push(key + ' loaded as ' + G.zoneKey);
+      if (!G.zone || !G.zone.def) problems.push(key + ' has no def');
+      else if (G.zone.def.name !== def.name) problems.push(key + ' name is ' + G.zone.def.name);
+      if (!inBounds(def, def.entry)) problems.push(key + ' entry out of bounds');
+      if (!inBounds(def, def.lamp)) problems.push(key + ' lamp out of bounds');
+    }
+    assert(problems.length === 0, problems.join('; '));
+    return expectedZones.length + ' built';
+  });
+
+  check('anchors: bosses and props stay in their split zones', () => {
+    const expected = {
+      BOSS_GATE: 'rootvault', AEGIS: 'grove', PRESS: 'grove', WEAVER: 'grove',
+      TOMBS: 'mausoleum', WEARER: 'mausoleum', SILK: 'deepwoods',
+      VALVE: 'deepwoods', LIFTTANK: 'deepwoods',
+    };
+    const problems = [];
+    for (const [name, zone] of Object.entries(expected)) {
+      const anchor = C[name];
+      if (!anchor) { problems.push(name + ' missing'); continue; }
+      if (anchor.zone !== zone) problems.push(name + ' in ' + anchor.zone + ', expected ' + zone);
+      if (!C.ZONES[anchor.zone] || !inBounds(C.ZONES[anchor.zone], anchor.pos)) problems.push(name + ' out of bounds');
+    }
+    const wearers = C.SPAWNS.filter(s => s.type === 'wearer');
+    if (wearers.length !== 1) problems.push('expected one wearer spawn, found ' + wearers.length);
+    if (wearers.length && wearers[0].zone !== 'mausoleum') problems.push('wearer spawn in ' + wearers[0].zone);
+    for (const spawn of C.SPAWNS) {
+      if (!C.ZONES[spawn.zone] || !inBounds(C.ZONES[spawn.zone], spawn.pos)) problems.push('spawn ' + spawn.type + ' out of bounds in ' + spawn.zone);
+    }
+    assert(problems.length === 0, problems.join('; '));
+    return Object.keys(expected).length + ' anchors, ' + C.SPAWNS.length + ' spawns';
+  });
+
+  check('anchors: lamps stay in their zones and the casing lamp moved', () => {
+    const problems = [];
+    for (const lamp of C.LAMPS) {
+      if (!C.ZONES[lamp.zone] || !inBounds(C.ZONES[lamp.zone], lamp.pos)) problems.push(lamp.name + ' out of bounds');
+    }
+    const casing = C.LAMPS.find(l => l.name === 'The Casing');
+    if (!casing || casing.zone !== 'rootvault') problems.push('The Casing lamp is not in rootvault');
+    assert(problems.length === 0, problems.join('; '));
+    return C.LAMPS.length + ' lamps';
+  });
+
+  // ---------------------------------------------------------------- gates
+  check('gates: endpoints, arrivals and returns', () => {
+    const problems = [];
+    for (const gate of C.GATES) {
+      const from = C.ZONES[gate.zone], to = C.ZONES[gate.to];
+      if (!from) problems.push(gate.zone + ' is not a zone');
+      if (!to) problems.push(gate.to + ' is not a zone');
+      if (from && !inBounds(from, gate.pos)) problems.push(gate.zone + ' gate out of bounds');
+      if (to && !inBounds(to, [gate.tx, gate.ty])) problems.push(gate.zone + ' -> ' + gate.to + ' arrival out of bounds');
+      if (!C.GATES.some(r => r.zone === gate.to && r.to === gate.zone)) {
+        problems.push(gate.zone + ' -> ' + gate.to + ' has no return gate');
+      }
+    }
+    assert(problems.length === 0, problems.join('; '));
+    return C.GATES.length + ' gates';
+  });
+
+  check('gates: every zone is reachable from Oakhaven', () => {
+    const seen = new Set(['oakhaven']);
+    const queue = ['oakhaven'];
+    while (queue.length) {
+      const zone = queue.shift();
+      for (const gate of C.GATES) {
+        if (gate.zone !== zone || seen.has(gate.to)) continue;
+        seen.add(gate.to);
+        queue.push(gate.to);
+      }
+    }
+    eq([...seen].sort(), expectedZones.slice().sort(), 'gate graph reach');
+    return seen.size + ' zones reachable';
+  });
+
+  await checkAsync('gates: runtime walk covers all eight zones', async () => {
+    R.newGame('Gatewalk', 'blade', {}, null);
+    UI.startPlay();
+    Object.assign(G.flags, { gate_open: 1, depot_open: 1, grove_open: 1, coil_done: 1, part4: 1 });
+    const hops = [
+      ['oakhaven', 'reach'], ['reach', 'depot'], ['depot', 'reach'],
+      ['reach', 'rootvault'], ['rootvault', 'reach'],
+      ['reach', 'deepgrove'], ['deepgrove', 'reach'],
+      ['reach', 'grove'], ['grove', 'deepwoods'], ['deepwoods', 'mausoleum'],
+    ];
+    for (const [from, to] of hops) {
+      const gate = C.GATES.find(g => g.zone === from && g.to === to);
+      assert(gate, 'missing gate ' + from + ' -> ' + to);
+      assert(G.zoneKey === from, 'expected to start in ' + from + ', at ' + G.zoneKey);
+      R.useGate({ kind: 'gate', x: gate.pos[0], y: gate.pos[1], r: 80, data: gate });
+      assert(await waitFor(() => G.zoneKey === to, 2500), from + ' -> ' + to + ' did not travel; at ' + G.zoneKey);
+      assert(Math.hypot(G.player.x - gate.tx, G.player.y - gate.ty) < 2, from + ' -> ' + to + ' arrival moved');
+    }
+    return hops.length + ' hops';
+  });
+
+  // ---------------------------------------------------------------- route
+  const openStory = id => {
+    G.dialogue = { tree: 'story', node: id, npc: null, typed: 0, history: [] };
+    G.prevMode = G.mode;
+    G.mode = 'dialogue';
+    UI.openDialogue(null, C.DIALOGUES.story.nodes[id]);
+  };
+  const choose = (to, tag) => {
+    assert(G.dialogue, 'no open dialogue');
+    const tree = C.DIALOGUES[G.dialogue.tree];
+    const node = tree && tree.nodes[G.dialogue.node];
+    assert(node, 'missing dialogue node ' + G.dialogue.node);
+    const choices = R.availableChoices(node);
+    let index = choices.findIndex(c => c.to === to);
+    if (index < 0 && tag) index = choices.findIndex(c => c.tag === tag);
+    assert(index >= 0, 'missing choice ' + to + ' at ' + G.dialogue.node + ' [' + choices.map(c => c.t).join(' | ') + ']');
+    R.choose(index);
+  };
+  const closeDialogue = () => {
+    for (let i = 0; i < 8 && G.mode === 'dialogue'; i++) R.advance();
+    if (G.mode === 'dialogue') R.endDialogue();
+  };
+  const win = kind => {
+    G.flags.boss_kind = kind;
+    G.flags.boss_down = 1;
+    if (kind === 'golems') { G.flags.golems_down = 1; R.stageQuest('mq', 7); }
+    if (kind === 'aegis') { G.flags.aegis_down = 1; R.stageQuest('mq', 11); }
+    if (kind === 'weaver') { G.flags.weaver_down = 1; R.stageQuest('mq', 13); }
+    if (kind === 'wearer') { G.flags.wearer_down = 1; R.stageQuest('mq', 17); }
+    G.enemies.length = 0;
+    G.battle = null; G.boss = null; G.bossActive = false; G.bossBar = false;
+    G.pendingStory = 0; G.mode = 'play';
+    try { UI.battleEnd(); UI.cinema(false); } catch (err) { /* renderer cleanup is optional */ }
+  };
+
+  await checkAsync('route: Book One from new game to the ending', async () => {
+    R.newGame('Routeproof', 'blade', {}, null);
+    R.loadZone('oakhaven', 1180, 1650);
+    UI.startPlay();
+
+    // Lyra: first → ask → setout
+    R.openNPC(G.npcs.find(n => n.npcId === 'lyra'));
+    choose('ask', 'quest');
+    choose('setout', 'quest');
+    assert(G.flags.need_gate === 1, 'Lyra did not set need_gate');
+    assert(G.quests.mq && G.quests.mq.stage >= 1, 'Lyra did not start mq');
+    closeDialogue();
+
+    // Harrow's gate
+    R.loadZone('oakhaven', 1410, 450);
+    UI.startPlay();
+    R.openNPC(G.npcs.find(n => n.npcId === 'harrow'));
+    assert(G.dialogue && G.dialogue.node === 'ask', 'Harrow did not start at ask');
+    choose('opened', 'quest');
+    assert(G.flags.gate_open === 1, 'Harrow did not open the gate');
+    assert(G.quests.mq.stage >= 2, 'Harrow did not advance mq to 2');
+    closeDialogue();
+
+    // Kaelen, then the Depot bench
+    R.loadZone('reach', 2620, 1150);
+    UI.startPlay();
+    R.openNPC(G.npcs.find(n => n.npcId === 'kaelen'));
+    choose('ask');
+    choose('go');
+    assert(G.quests.mq.stage >= 3, 'Kaelen did not advance mq to 3');
+    closeDialogue();
+
+    R.loadZone('depot', 980, 540);
+    UI.startPlay();
+    G.player.x = 980; G.player.y = 525;
+    assert(R.interactTarget() && R.interactTarget().kind === 'coil', 'Depot coil is not interactable');
+    R.interact();
+    assert(R.hasItem('coil'), 'Depot coil was not taken');
+    assert(G.quests.mq.stage >= 4, 'coil did not advance mq to 4');
+
+    // Kaelen's plan gives the pass
+    R.loadZone('reach', 2620, 1150);
+    UI.startPlay();
+    R.openNPC(G.npcs.find(n => n.npcId === 'kaelen'));
+    assert(G.dialogue && G.dialogue.node === 'coil', 'Kaelen did not see the coil');
+    choose('plan');
+    choose('done');
+    assert(G.quests.mq.stage >= 5, 'Kaelen did not advance mq to 5');
+    assert(R.hasItem('pass'), 'Kaelen did not give the pass');
+    closeDialogue();
+
+    // Root-vault golems → pumps → Part Three
+    R.loadZone('rootvault', 900, 1200);
+    UI.startPlay();
+    R.g.startGolems();
+    assert(G.battle, 'golems did not start');
+    win('golems');
+    assert(G.quests.mq.stage === 7, 'golems did not set stage 7');
+    openStory('pumps');
+    R.choose(0);
+    assert(G.flags.mq_stage === 8, 'pumps did not set stage 8');
+    R.advance();
+    R.choose(0);
+    assert(G.flags.part3 === 1, 'grabline did not set part3');
+    assert(G.flags.mq_stage === 9, 'grabline did not set stage 9');
+    await wait(1000);
+    closeDialogue();
+    assert(G.zoneKey === 'grove', 'Part Three did not arrive in grove');
+
+    // Aegis
+    R.loadZone('grove', 1960, 1050);
+    UI.startPlay();
+    R.stageQuest('mq', 10);
+    G.player.x = C.AEGIS.pos[0]; G.player.y = C.AEGIS.pos[1] + 50;
+    R.interact();
+    assert(G.battle, 'Aegis did not start');
+    win('aegis');
+    assert(G.quests.mq.stage === 11, 'Aegis did not set stage 11');
+    openStory('aegisAfter');
+    closeDialogue();
+
+    // Malting press
+    R.loadZone('grove', 2600, 1850);
+    UI.startPlay();
+    G.player.x = C.PRESS.pos[0]; G.player.y = C.PRESS.pos[1] + 50;
+    R.interact();
+    assert(G.flags.press_taken === 1, 'press was not taken');
+    R.choose(0);
+    assert(G.flags.mq_stage === 12, 'malting did not set stage 12');
+
+    // Weaver → Part Four
+    R.loadZone('grove', 950, 760);
+    UI.startPlay();
+    G.player.x = C.WEAVER.pos[0]; G.player.y = C.WEAVER.pos[1] + 50;
+    R.interact();
+    assert(G.dialogue && G.dialogue.node === 'catacombs', 'Weaver story did not open');
+    R.choose(0);
+    assert(G.battle, 'Weaver did not start');
+    win('weaver');
+    assert(G.quests.mq.stage === 13, 'Weaver did not set stage 13');
+    openStory('afterWeaver');
+    R.choose(0);
+    assert(G.flags.part4 === 1, 'afterWeaver did not set part4');
+    await wait(1000);
+    closeDialogue();
+    assert(G.zoneKey === 'deepwoods', 'Part Four did not arrive in deepwoods');
+
+    // Lift-tank
+    R.loadZone('deepwoods', 1140, 1720);
+    UI.startPlay();
+    R.stageQuest('mq', 14);
+    if (!R.hasItem('liftsilk', 3)) R.giveItem('liftsilk', 3 - (G.inv.liftsilk || 0));
+    if (!R.hasItem('valve')) R.giveItem('valve', 1);
+    G.player.x = C.LIFTTANK.pos[0]; G.player.y = C.LIFTTANK.pos[1] + 50;
+    R.interact();
+    assert(G.flags.tank_patched === 1, 'lift-tank was not patched');
+    assert(G.flags.mq_stage === 15, 'tank did not set stage 15');
+
+    // Tombs → Wearer → ending
+    R.loadZone('mausoleum', 900, 1500);
+    UI.startPlay();
+    G.player.x = C.TOMBS.pos[0]; G.player.y = C.TOMBS.pos[1] + 60;
+    for (let i = 0; i < 4; i++) R.interact();
+    assert(G.flags.choir_open === 1, 'choir did not open');
+    assert(G.flags.mq_stage === 16, 'tombs did not set stage 16');
+    await wait(900);
+    if (!(G.dialogue && G.dialogue.tree === 'story')) openStory('mausoleum');
+    R.choose(0);
+    assert(G.battle, 'Wearer did not start');
+    win('wearer');
+    assert(G.quests.mq.stage === 17, 'Wearer did not set stage 17');
+    openStory('heraldFinal');
+    R.choose(0);
+    assert(G.flags.ended === 'bookone', 'ending was not bookone');
+    assert(G.mode === 'ending', 'mode is ' + G.mode + ', not ending');
+    assert(G.quests.mq && G.quests.mq.done === true, 'mq was not completed');
+    return 'stage 17, ended bookone';
+  });
+
+  // ---------------------------------------------------------------- saves
+  const baseSave = over => Object.assign({
+    v: 1, name: 'Old Wren', calling: 'blade', look: {}, level: 4, xp: 10, points: 1, gold: 9,
+    hp: 70, voice: 12, stamina: 60, inv: { tonic: 1 },
+    equip: { weapon: 'sword', armor: 'jerkin' }, skills: {},
+    quests: { mq: { stage: 5, done: false } }, flags: {}, affinity: {},
+    unlocked: ['oakhaven', 'reach', 'depot'],
+    world: { tod: .5, day: 3, taken: {}, cleared: {} },
+    meta: { playtime: 42, kills: 1, deaths: 0 },
+    zone: 'deepgrove', x: 1100, y: 560,
+    lastLamp: { zone: 'oakhaven', x: 1500, y: 1140 },
+    companion: null, companionMode: 'follow', played: 42,
+  }, over);
+  const loadSave = save => {
+    localStorage.setItem('octave.resonance.save.v1', JSON.stringify(save));
+    return R.load();
+  };
+  const expectLocation = (zone, x, y) => {
+    eq(G.zoneKey, zone, 'zone');
+    assert(Math.abs(G.player.x - x) < 1 && Math.abs(G.player.y - y) < 1,
+      'player at [' + G.player.x + ',' + G.player.y + '], expected [' + x + ',' + y + ']');
+    eq(G.mode, 'play', 'mode');
+  };
+
+  check('save: v1 early deepgrove stays in deepgrove', () => {
+    assert(loadSave(baseSave({ quests: { mq: { stage: 0 } }, flags: {} })), 'load() returned false');
+    expectLocation('deepgrove', 1100, 560);
+    return 'deepgrove unchanged';
+  });
+
+  check('save: v1 deepgrove before Part Four → rootvault', () => {
+    assert(loadSave(baseSave()), 'load() returned false');
+    expectLocation('rootvault', 900, 1300);
+    eq(G.quests.mq.stage, 5, 'mq stage');
+    return 'deepgrove -> rootvault';
+  });
+
+  check('save: v1 deepgrove in Part Four → deepwoods', () => {
+    assert(loadSave(baseSave({ v: undefined, flags: { part4: 1 }, quests: { mq: { stage: 13 } } })), 'load() returned false');
+    expectLocation('deepwoods', 1300, 1900);
+    return 'deepgrove -> deepwoods';
+  });
+
+  check('save: v1 deepgrove after the choir → mausoleum', () => {
+    assert(loadSave(baseSave({ flags: { part4: 1, choir_open: 1 }, quests: { mq: { stage: 16 } } })), 'load() returned false');
+    expectLocation('mausoleum', 900, 1400);
+    return 'deepgrove -> mausoleum';
+  });
+
+  check('save: legacy deepgrove lamp moves with the chronicle', () => {
+    assert(loadSave(baseSave({
+      zone: 'reach', x: 1900, y: 2200,
+      lastLamp: { zone: 'deepgrove', x: 1100, y: 560 },
+      quests: { mq: { stage: 5 } },
+    })), 'load() returned false');
+    eq(G.zoneKey, 'reach', 'zone');
+    eq([G.lastLamp.zone, G.lastLamp.x, G.lastLamp.y], ['rootvault', 900, 1300], 'lastLamp');
+    return 'lastLamp -> rootvault';
+  });
+
+  check('save: v1 quest stage clamps and bad flags drop', () => {
+    const last = C.QUESTS.mq.stages.length - 1;
+    assert(loadSave(baseSave({
+      quests: { mq: { stage: 999 }, bogus: { stage: 2 } },
+      flags: { ok: 1, bad: {}, arr: [] },
+    })), 'load() returned false');
+    eq(G.quests.mq.stage, last, 'clamped mq stage');
+    assert(!G.quests.bogus, 'unknown quest survived');
+    eq(G.flags.ok, 1, 'scalar flag');
+    assert(!('bad' in G.flags), 'object flag survived');
+    assert(!('arr' in G.flags), 'array flag survived');
+    return 'stage ' + last + ', bad data dropped';
+  });
+
+  check('save: unknown zone falls back to Oakhaven', () => {
+    assert(loadSave(baseSave({ zone: 'not_a_zone' })), 'load() returned false');
+    eq(G.zoneKey, 'oakhaven', 'fallback zone');
+    return 'unknown -> oakhaven';
+  });
+
+  check('save: v2 roundtrip keeps calling, zone, quest and inventory', () => {
+    R.newGame('Roundtrip', 'cantor', {}, null);
+    R.stageQuest('mq', 9);
+    G.flags.gate_open = 1;
+    R.giveItem('coil', 1);
+    const data = R.serialize();
+    eq(data.v, 2, 'save version');
+    assert(R.restore(data), 'restore() returned false');
+    eq(G.callingId, 'cantor', 'calling');
+    eq(G.zoneKey, 'oakhaven', 'zone');
+    eq(G.quests.mq.stage, 9, 'mq stage');
+    eq(G.flags.gate_open, 1, 'gate flag');
+    assert(R.hasItem('coil'), 'coil missing');
+    return 'v2 roundtrip';
+  });
+
+  check('save: codex roundtrip keeps main and side entries', () => {
+    R.newGame('CodexRoundtrip', 'blade', {}, null);
+    R.stageQuest('mq', 9);
+    R.g.unlock('ada');
+    assert(!G.unlocked.includes('ada'), 'codex id leaked into zone unlocks');
+    const data = R.serialize();
+    assert(Array.isArray(data.codex), 'serialize() did not write codex');
+    assert(data.codex.includes('grove'), 'serialized codex missing main entry');
+    assert(data.codex.includes('ada'), 'serialized codex missing side entry');
+    G.codex = [];
+    assert(R.restore(data), 'restore() returned false');
+    eq(G.codex, data.codex, 'codex after restore');
+    return data.codex.length + ' entries';
+  });
+
+  check('save: legacy unlocked codex ids migrate', () => {
+    const legacy = baseSave({
+      v: undefined,
+      unlocked: ['oakhaven', 'reach', 'narrow', 'kaelen', 'ada'],
+      quests: { mq: { stage: 3 } },
+      flags: {},
+      zone: 'reach', x: 1900, y: 2200,
+    });
+    assert(!('codex' in legacy), 'fixture unexpectedly has a codex key');
+    assert(loadSave(legacy), 'load() returned false');
+    assert(G.codex.includes('ada'), 'legacy side codex id missing after migration');
+    assert(G.codex.includes('kaelen'), 'legacy main codex id missing after migration');
+    assert(!G.codex.includes('root'), 'legacy save unlocked a later beat');
+    eq(G.unlocked.slice().sort(), ['oakhaven', 'reach'], 'zone unlocks');
+    return G.codex.length + ' entries, ' + G.unlocked.length + ' zones';
+  });
+
+  // ---------------------------------------------------------------- combat
+  check('combat: boss battles keep each authored HP pool at level 1', () => {
+    const pools = [
+      { name: 'Aegis Sentinel', zone: 'grove', start: 'startAegis', hp: 560 },
+      { name: 'Steam Golems', zone: 'rootvault', start: 'startGolems', hp: 620, minion: 240 },
+      { name: 'Phantom Weaver', zone: 'grove', start: 'startWeaver', hp: 700 },
+      { name: 'The Wearer', zone: 'mausoleum', start: 'startWearer', hp: 880 },
+    ];
+    const problems = [];
+    const fought = [];
+    // newGame() resets bossActive but not a live battle, so every start must
+    // tear the previous fight down before the next boss can begin.
+    const clearBattle = () => {
+      G.battle = null; G.boss = null; G.bossActive = false; G.bossBar = false;
+      G.enemies.length = 0; G.mode = 'play';
+      try { UI.battleEnd(); UI.cinema(false); } catch (err) { /* renderer cleanup is optional */ }
+    };
+    for (const boss of pools) {
+      R.newGame('Bosshp', 'blade', {}, null);
+      const zone = C.ZONES[boss.zone];
+      R.loadZone(boss.zone, zone.entry[0], zone.entry[1]);
+      try {
+        R.g[boss.start]();
+      } catch (err) {
+        problems.push(boss.name + ' threw: ' + (err && err.message ? err.message : err));
+        clearBattle();
+        continue;
+      }
+      if (G.player.level !== 1) problems.push(boss.name + ' started at level ' + G.player.level);
+      const foe = G.battle && G.battle.foes.find(f => f.boss);
+      if (!foe) {
+        problems.push(boss.name + ' did not start a boss battle');
+        clearBattle();
+        continue;
+      }
+      fought.push(foe.hp);
+      if (foe.hp !== boss.hp || foe.maxHp !== boss.hp) {
+        problems.push(boss.name + ' battle HP ' + foe.hp + '/' + foe.maxHp + ', expected ' + boss.hp);
+      }
+      if (!foe.worldRef || foe.worldRef.maxHp !== boss.hp) {
+        problems.push(boss.name + ' authored HP ' + (foe.worldRef && foe.worldRef.maxHp) + ', expected ' + boss.hp);
+      }
+      if (boss.minion != null) {
+        const minion = G.battle.foes.find(f => !f.boss && f.type === 'golem');
+        if (!minion) problems.push('Steam Golems minion missing');
+        else if (minion.hp !== boss.minion) problems.push('Steam Golems minion HP ' + minion.hp + ', expected ' + boss.minion);
+      }
+      clearBattle();
+    }
+    assert(problems.length === 0, problems.join('; '));
+    assert(new Set(fought).size === pools.length, 'boss pools are not distinct: ' + fought.join(' / '));
+    return fought.join(' / ') + ' at level 1';
+  });
+
+  // ---------------------------------------------------------------- battle moves
+  // Deterministic command-battle checks. They drive the real API instead of the
+  // renderer: start a battle, hand the player their turn, pick a command, then
+  // pump update() until the action resolves. Math.random is pinned per check.
+  const hound = () => ({ type: 'hound', hp: 70, maxHp: 70, name: 'Cacophony Hound', scale: 1, seed: 0, alive: true, dead: false });
+  const clearBattle = () => {
+    G.battle = null; G.enemies.length = 0; G.boss = null; G.bossActive = false; G.bossBar = false; G.mode = 'play';
+  };
+  const openBattle = (calling, count, prep) => {
+    clearBattle();
+    R.newGame('Combat', calling, {}, null);
+    if (prep) prep();
+    clearBattle();
+    R.startBattle(Array.from({ length: count || 3 }, hound), {});
+    assert(G.battle, 'battle did not start for ' + calling);
+    return G.battle;
+  };
+  const playerTurn = b => {
+    const p = b.party.find(c => c.isPlayer);
+    assert(p && p.alive, 'player is not in the line');
+    b.phase = 'command'; b.active = p; b.pending = null; b.t = 0;
+    return p;
+  };
+  const resolveAnim = b => {
+    for (let i = 0; i < 180 && b.anim; i++) R.update(1 / 60);
+    assert(!b.anim, 'battle action never resolved');
+  };
+  const pump = (b, seconds) => {
+    for (let t = 0; t < seconds && G.battle; t += 1 / 60) R.update(1 / 60);
+  };
+  const pinned = fn => {
+    const original = Math.random;
+    Math.random = () => .5;
+    try { return fn(); } finally { Math.random = original; }
+  };
+
+  check('combat: Glass Cut takes a target and deals damage', () => pinned(() => {
+    const b = openBattle('blade', 1);
+    const p = playerTurn(b);
+    const foe = b.foes[0];
+    const before = foe.hp;
+    R.battleCommand('ability');
+    assert(b.pending && b.pending.kind === 'ability', 'Glass Cut never asked for a target');
+    R.battleTarget(foe.id);
+    assert(b.anim && b.anim.action.target === foe, 'Glass Cut action carries no target');
+    resolveAnim(b);
+    assert(foe.hp < before, 'Glass Cut dealt no damage (foe still at ' + foe.hp + '/' + foe.maxHp + ')');
+    clearBattle();
+    return 'dealt ' + (before - foe.hp) + ' for ' + (p.maxVoice - p.voice) + ' voice';
+  }));
+
+  check('combat: each calling ability targets, pays and rests', () => pinned(() => {
+    const cases = [
+      { calling: 'blade', name: 'Glass Cut', target: true, voice: 9 },
+      { calling: 'cantor', name: 'Tending Chorus', target: false, voice: 14, heal: true },
+      { calling: 'corsair', name: 'Riposte', target: true, voice: 8 },
+      { calling: 'archivist', name: 'Read the Name', target: true, voice: 10 },
+      { calling: 'penitent', name: 'Glass-Fire', target: true, voice: 12 },
+      { calling: 'quarry', name: 'Quarry Blow', target: true, voice: 8 },
+    ];
+    const problems = [];
+    const spent = [];
+    for (const c of cases) {
+      const b = openBattle(c.calling, 3, () => { if (c.heal) G.player.hp = 50; });
+      const p = playerTurn(b);
+      const foe = b.foes[0];
+      const hp0 = foe.hp, voice0 = p.voice;
+      R.battleCommand('ability');
+      if (c.target) {
+        if (!b.pending || b.pending.kind !== 'ability') { problems.push(c.name + ' never asked for a target'); clearBattle(); continue; }
+        R.battleTarget(foe.id);
+      } else if (b.pending) { problems.push(c.name + ' asked for a target it does not need'); clearBattle(); continue; }
+      resolveAnim(b);
+      const paid = voice0 - p.voice;
+      if (paid !== c.voice) problems.push(c.name + ' paid ' + paid + ' voice, expected ' + c.voice);
+      if (!(p.abilityCd > 0)) problems.push(c.name + ' set no rest');
+      if (c.heal) { if (!(p.hp > 50)) problems.push(c.name + ' did not heal'); }
+      else if (!(foe.hp < hp0)) problems.push(c.name + ' dealt no damage');
+      spent.push(c.name + ' ' + paid);
+      b.phase = 'command'; b.active = p; b.pending = null; b.anim = null;
+      R.battleCommand('ability');
+      if (b.anim || b.pending) problems.push(c.name + ' ignored its rest');
+      clearBattle();
+    }
+    assert(problems.length === 0, problems.join('; '));
+    return spent.join(', ');
+  }));
+
+  check('combat: Corsair starts with a real pistol', () => pinned(() => {
+    clearBattle();
+    R.newGame('Pistol', 'corsair', {}, null);
+    const it = C.ITEMS[G.equip.weapon];
+    assert(it && it.kind === 'weapon', 'Corsair weapon "' + G.equip.weapon + '" is not a weapon item');
+    assert(G.equip.weapon !== 'sword', 'Corsair still falls back to the Short Sword');
+    const w = R.weaponDef();
+    assert(w.dmg > 0 && w.reach > 0, 'pistol has no damage or reach');
+    R.startBattle([hound()], {});
+    const p = G.battle.party.find(c => c.isPlayer);
+    const expected = Math.round(w.dmg * 1.35 + p.level * 2.4);
+    assert(p.atk === expected, 'battle ATK ' + p.atk + ', expected ' + expected + ' from ' + w.name);
+    clearBattle();
+    return w.name + ' ' + w.dmg + ' dmg / ' + w.reach + ' reach';
+  }));
+
+  check('combat: Weaver thread phase raises a boss shield', () => pinned(() => {
+    clearBattle();
+    R.newGame('Loom', 'blade', {}, null);
+    G.flags.boss_kind = 'weaver';
+    R.startBattle([{ type: 'wearer', hp: 700, maxHp: 700, name: 'The Phantom Weaver', boss: true, scale: 1, seed: 0, alive: true, dead: false }], { boss: true });
+    const b = G.battle;
+    const boss = b.foes.find(f => f.boss);
+    assert(boss, 'Weaver did not enter the line');
+    boss.hp = Math.floor(boss.maxHp * .6);
+    b.phase = 'think'; b.active = boss; boss.action = null; b.t = 0;
+    pump(b, .8);
+    assert(b.bossPhase === 'threads', 'phase is "' + b.bossPhase + '", not threads');
+    assert(b.foes.filter(f => f.thread && f.alive).length === 2, 'threads did not spawn');
+    assert(boss.bossShield === 1, 'the Weaver has no shield while the threads stand');
+    clearBattle();
+    return 'shield 1, 2 threads';
+  }));
+
+  check('combat: stagger costs a foe its turn', () => pinned(() => {
+    const b = openBattle('blade', 3);
+    const foe = b.foes[0];
+    const hp0 = b.party[0].hp;
+    foe.stagger = 1;
+    b.queue = [foe]; b.turn = 0; b.phase = 'between'; b.t = .5; b.active = null;
+    pump(b, .1);
+    assert(b.phase === 'stagger', 'stagger did not take the foe\'s turn');
+    pump(b, .6);
+    assert(foe.stagger === 0, 'stagger counter was not consumed');
+    assert(b.party[0].hp === hp0, 'the staggered foe still attacked');
+    assert(b.log.some(line => /staggered/.test(line)), 'no stagger line in the log');
+    clearBattle();
+    return 'turn skipped';
+  }));
+
+  check('combat: guard contracts match the printed skills', () => pinned(() => {
+    const plain = openBattle('blade', 3);
+    const p1 = playerTurn(plain);
+    R.battleCommand('guard');
+    resolveAnim(plain);
+    const plainGuard = p1.guard;
+    clearBattle();
+    const iron = openBattle('penitent', 3);
+    const p2 = playerTurn(iron);
+    assert(G.skills.b_guard, 'Penitent did not start with Iron Guard');
+    R.battleCommand('guard');
+    resolveAnim(iron);
+    const ironGuard = p2.guard;
+    assert(plainGuard === 1, 'plain guard set ' + plainGuard + ', expected 1');
+    assert(ironGuard === 2, 'Iron Guard set ' + ironGuard + ', expected 2');
+    clearBattle();
+    return 'plain 1, Iron Guard 2';
+  }));
+
+  check('combat: Cantor\'s Grace soaks field damage', () => pinned(() => {
+    clearBattle();
+    R.newGame('Grace', 'cantor', {}, null);
+    G.skills.s_grace = 1;
+    G.player.hp = 60; G.player.voice = 80; G.mode = 'play';
+    R.castSong('tending');
+    assert(G.player.shield === 40, 'Grace set a ' + G.player.shield + '-point shield');
+    const hp0 = G.player.hp;
+    R.damagePlayer(30);
+    assert(G.player.hp === hp0, '30 damage went through a 40-point shield');
+    assert(G.player.shield === 10, 'shield is ' + G.player.shield + ' after soaking 30');
+    return '40 -> 10, hp held';
+  }));
+
+  check('combat: off-hand defence reaches the battle line', () => pinned(() => {
+    const b = openBattle('corsair', 3, () => { R.giveItem('buckler', 1); R.equipItem('buckler'); });
+    assert(G.equip.off === 'buckler', 'buckler did not equip');
+    const p = b.party.find(c => c.isPlayer);
+    const body = C.ITEMS[G.equip.armor].def || 0;
+    const off = C.ITEMS.buckler.def || 0;
+    assert(p.def === body + off, 'battle DEF ' + p.def + ', expected ' + (body + off));
+    clearBattle();
+    return 'DEF ' + p.def;
+  }));
+
+  check('combat: Cantor songs cost a fifth less voice', () => pinned(() => {
+    const b = openBattle('cantor', 3);
+    const p = playerTurn(b);
+    p.voice = 80;
+    const before = p.voice;
+    R.battleSong('tending');
+    resolveAnim(b);
+    const paid = before - p.voice;
+    assert(paid === 11, 'song cost ' + paid + ' voice, expected 11');
+    clearBattle();
+    return '14 -> 11 voice';
+  }));
+
+  check('combat: Glass Tideline cuts on the third light hit', () => pinned(() => {
+    const b = openBattle('blade', 3);
+    const p = playerTurn(b);
+    const foe = b.foes[0];
+    foe.hp = foe.maxHp = 300;
+    const strike = () => {
+      b.phase = 'command'; b.active = p; b.pending = null; b.anim = null;
+      R.battleCommand('attack');
+      R.battleTarget(foe.id);
+      resolveAnim(b);
+    };
+    strike();
+    const afterOne = foe.hp;
+    strike();
+    const afterTwo = foe.hp;
+    strike();
+    const first = 300 - afterOne, second = afterOne - afterTwo, third = afterTwo - foe.hp;
+    assert(third - second >= 3, 'third hit only added ' + (third - second) + ' shard damage');
+    clearBattle();
+    return 'hits ' + first + '/' + second + '/' + third;
+  }));
+
+  // ---------------------------------------------------------- field contracts
+  // These drive the field API directly: a dummy roamer stands in reach, contact
+  // is suppressed, and Math.random is pinned. No renderer is involved.
+  const fieldTarget = () => {
+    const p = G.player;
+    p.x = 1500; p.y = 1500; p.action = ''; p.actionT = 0; p.dodging = 0; p.hitDone = false;
+    G.mode = 'play'; G.encounterCd = 999; G.lockTarget = null;
+    const en = {
+      kind: 'enemy', type: 'hound', x: 1540, y: 1500, radius: 20, height: 52,
+      hp: 300, maxHp: 300, poise: 999, maxPoise: 999, dead: false,
+      state: 'idle', t: 0, cd: 99, speed: 0, seed: 0,
+    };
+    G.enemies = [en];
+    G.input.aimX = en.x; G.input.aimY = en.y - 40;
+    return { p, en };
+  };
+  const fieldSwing = (heavy, frames) => {
+    R.playerAttack(heavy);
+    for (let i = 0; i < (frames || 90); i++) R.update(1 / 60);
+  };
+  const pumpField = seconds => {
+    for (let t = 0; t < seconds; t += 1 / 60) R.update(1 / 60);
+  };
+
+  check('combat: Quick Hands lightens the dodge and loads the pistol', () => pinned(() => {
+    clearBattle();
+    R.newGame('Quick', 'corsair', {}, null);
+    G.mode = 'play';
+    delete G.skills.h_nine;
+    const c = G.player, c0 = c.stamina;
+    R.startDodge();
+    const dodgeCost = c0 - c.stamina;
+    assert(c.pistolLoaded === 1, 'dodging did not load the pistol');
+    assert(dodgeCost < 23, 'dodge cost ' + dodgeCost + ', expected less than the base 23');
+    const a = fieldTarget();
+    a.p.pistolLoaded = 1;
+    const hp0 = a.en.hp;
+    fieldSwing(false, 40);
+    assert(a.p.pistolLoaded === 0, 'the loaded shot was not spent');
+    const loadedLoss = hp0 - a.en.hp;
+    clearBattle();
+    R.newGame('Quick2', 'corsair', {}, null);
+    G.mode = 'play';
+    delete G.skills.h_nine;
+    const b2 = fieldTarget();
+    b2.p.pistolLoaded = 0;
+    const hp1 = b2.en.hp;
+    fieldSwing(false, 40);
+    const plainLoss = hp1 - b2.en.hp;
+    assert(loadedLoss > plainLoss, 'loaded shot ' + loadedLoss + ' did not beat plain ' + plainLoss);
+
+    const b = openBattle('corsair', 1);
+    const bp = playerTurn(b);
+    bp.pistolLoaded = 0;
+    R.battleCommand('guard');
+    resolveAnim(b);
+    assert(bp.pistolLoaded === 1, 'a command guard did not reload the pistol');
+    b.phase = 'command'; b.active = bp; b.pending = null; b.anim = null;
+    const foe = b.foes[0];
+    foe.hp = foe.maxHp = 300;
+    R.battleCommand('attack');
+    R.battleTarget(foe.id);
+    resolveAnim(b);
+    assert(bp.pistolLoaded === 0, 'the loaded battle shot was not spent');
+    clearBattle();
+    return 'dodge ' + dodgeCost.toFixed(2) + ', shot ' + loadedLoss + ' vs ' + plainLoss + ', battle reload spent';
+  }));
+
+  check('combat: The Ledger reads intent and lore', () => pinned(() => {
+    const b = openBattle('archivist', 1);
+    assert(G.flags.ledger_hound === 1, 'first sight did not record the hound in the Ledger');
+    const desc = C.ENEMIES.hound.desc;
+    assert(b.log.some(line => line.includes(desc)), 'the bestiary line is missing from the battle log');
+    const p = b.party.find(c => c.isPlayer);
+    b.queue = [p]; b.turn = 0; b.phase = 'between'; b.t = .5; b.active = null;
+    pump(b, .2);
+    const foe = b.foes[0];
+    assert(foe.intentForetell, 'no foretell was revealed on the player turn');
+    assert(b.log.some(line => /^The Ledger: .* will /.test(line)), 'no Ledger foretell line in the log');
+    clearBattle();
+    return 'lore + "' + foe.intentForetell + '"';
+  }));
+
+  check('combat: glass-fire burns and the Hush bites less', () => pinned(() => {
+    clearBattle();
+    R.newGame('Burn', 'penitent', {}, null);
+    const f = fieldTarget();
+    const hp0 = f.en.hp;
+    fieldSwing(true, 90);
+    assert(f.en.burnT > 0, 'a heavy attack did not set a field burn');
+    const burnHp = f.en.hp;
+    pumpField(1.1);
+    assert(f.en.hp < burnHp, 'the field burn did not tick');
+
+    const b = openBattle('penitent', 2);
+    const p = playerTurn(b);
+    const foe = b.foes[0];
+    foe.hp = foe.maxHp = 300;
+    R.battleCommand('ability');
+    R.battleTarget(foe.id);
+    resolveAnim(b);
+    assert(foe.burnTurns > 0, 'Glass-Fire did not leave a turn burn');
+    const before = foe.hp;
+    b.phase = 'between'; b.turn = b.queue.length; b.t = .5; b.active = null; b.round = 1;
+    pump(b, .2);
+    assert(before - foe.hp === 3, 'burn tick was ' + (before - foe.hp) + ', expected 3');
+
+    const hushHit = calling => {
+      clearBattle();
+      R.newGame('Hush', calling, {}, null);
+      G.equip.armor = 'jerkin';
+      const hp = G.player;
+      hp.hp = hp.maxHp = 200; hp.guarding = false; hp.parryT = 0; hp.shield = 0; hp.ward = 0;
+      R.damagePlayer(20, { source: { type: 'quiet' } });
+      return 200 - hp.hp;
+    };
+    const penHit = hushHit('penitent'), bladeHit = hushHit('blade');
+    assert(penHit < bladeHit, 'Penitent took ' + penHit + ' from the Hush, Glass-Hand took ' + bladeHit);
+    clearBattle();
+    return 'field burn, turn burn 3, Hush ' + penHit + ' vs ' + bladeHit;
+  }));
+
+  check('combat: Load-Bearing and Iron Guard hold the field line', () => pinned(() => {
+    clearBattle();
+    R.newGame('Load', 'quarry', {}, null);
+    let p = G.player;
+    p.hp = p.maxHp = 200; p.guarding = true; p.parryT = 0; p.stamina = 5; p.staminaDelay = 0;
+    p.guardHeavyUsed = 0; p.loadBearingUsed = 0;
+    R.damagePlayer(30, {});
+    assert(p.guarding, 'Load-Bearing let the first heavy blow break the guard');
+    assert(p.stamina >= 1, 'Load-Bearing left ' + p.stamina + ' stamina');
+
+    clearBattle();
+    R.newGame('Iron', 'blade', {}, null);
+    G.skills.b_guard = 1;
+    p = G.player;
+    p.hp = p.maxHp = 200; p.guarding = true; p.parryT = 0; p.stamina = 50;
+    p.guardHeavyUsed = 0; p.loadBearingUsed = 0;
+    const hp0 = p.hp;
+    R.damagePlayer(30, {});
+    assert(p.hp === hp0, 'Iron Guard did not block the first heavy blow');
+    assert(p.guardHeavyUsed === 1, 'Iron Guard did not spend its block');
+    R.damagePlayer(30, {});
+    assert(p.hp < hp0, 'Iron Guard blocked a second heavy blow');
+    clearBattle();
+    return 'guard held at 1 stamina; second heavy hit ' + (hp0 - p.hp);
+  }));
+
+  check('combat: weapon speed sets the field swing', () => {
+    clearBattle();
+    R.newGame('Slow', 'quarry', {}, null);
+    const maul = R.weaponDef();
+    R.playerAttack(false);
+    const slow = G.player.actionDur;
+    clearBattle();
+    R.newGame('Fast', 'archivist', {}, null);
+    const knife = R.weaponDef();
+    R.playerAttack(false);
+    const fast = G.player.actionDur;
+    assert(slow > fast, maul.name + ' swing ' + slow + 's did not beat ' + knife.name + ' ' + fast + 's');
+    assert(Math.abs(slow - .42 / maul.speed) < 1e-9, 'maul duration ' + slow + ' does not use speed ' + maul.speed);
+    clearBattle();
+    return maul.name + ' ' + slow.toFixed(2) + 's vs ' + knife.name + ' ' + fast.toFixed(2) + 's';
+  });
+
+  check('combat: three-hound encounter completes for all six callings', () => pinned(() => {
+    const problems = [];
+    const report = [];
+    for (const calling of ['blade', 'cantor', 'corsair', 'archivist', 'penitent', 'quarry']) {
+      const b = openBattle(calling, 3);
+      let guard = 0;
+      while (b.phase !== 'victory' && b.phase !== 'defeat' && guard++ < 6000) {
+        if (b.phase === 'command' && b.active && b.active.isPlayer) {
+          const p = b.active;
+          const foe = b.foes.find(f => f.alive);
+          const st = R.abilityState(p);
+          if (st.ready && (calling !== 'cantor' || p.hp < p.maxHp * .6)) {
+            R.battleCommand('ability');
+            if (b.pending) R.battleTarget(foe.id);
+          } else if (foe) {
+            R.battleCommand('attack');
+            R.battleTarget(foe.id);
+          }
+        }
+        R.update(1 / 60);
+      }
+      if (b.phase !== 'victory' && b.phase !== 'defeat') problems.push(calling + ' stalled at ' + b.phase);
+      else report.push(calling + ' ' + (b.phase === 'victory' ? 'W' : 'L') + b.round + 'r ' + Math.max(0, Math.round(b.party[0].hp)) + 'hp');
+      clearBattle();
+    }
+    assert(problems.length === 0, problems.join('; '));
+    return report.join(', ');
+  }));
+
+  return { ok: checks.every(c => c.ok), checks };
+})()

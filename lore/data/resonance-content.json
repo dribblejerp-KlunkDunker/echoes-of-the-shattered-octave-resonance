@@ -1136,8 +1136,8 @@
       "portrait": "harrow",
       "zone": "oakhaven",
       "pos": [
-        1465,
-        335
+        1410,
+        390
       ],
       "yaw": 1,
       "tree": "harrow",
@@ -1336,6 +1336,35 @@
         "I heard my son sing my harvest song."
       ]
     },
+    "ada": {
+      "name": "Ada Pellow",
+      "short": "Ada",
+      "role": "Widow of Cooper's Row",
+      "portrait": "townswoman",
+      "zone": "oakhaven",
+      "pos": [
+        1130,
+        1938
+      ],
+      "yaw": -1,
+      "tree": "ada",
+      "wander": 0,
+      "look": {
+        "skin": "#c9a07a",
+        "hair": "#cfc6b4",
+        "hairStyle": "bun",
+        "coat": "#4a3a2c",
+        "shawl": "#6e5a46",
+        "apron": "#c9bda4",
+        "tall": 0.92,
+        "female": true
+      },
+      "barks": [
+        "Good day to you. Softly.",
+        "Does it ring? True enough, I suppose.",
+        "I have buried a husband and I have hung his reed twice."
+      ]
+    },
     "pim": {
       "name": "Pim Carder",
       "short": "Pim",
@@ -1402,7 +1431,7 @@
       "zone": "reach",
       "pos": [
         2620,
-        1010
+        1100
       ],
       "yaw": -1,
       "tree": "kaelen",
@@ -1462,6 +1491,64 @@
         "You are carrying more than you think."
       ]
     },
+    "tam": {
+      "name": "Old Tam",
+      "short": "Tam",
+      "role": "Flume-crossing watchman",
+      "portrait": "townsman",
+      "zone": "reach",
+      "pos": [
+        2520,
+        1960
+      ],
+      "yaw": 1,
+      "tree": "tam",
+      "wander": 0,
+      "look": {
+        "skin": "#b08a66",
+        "hair": "#c8c1b2",
+        "hairStyle": "short",
+        "beard": true,
+        "coat": "#4a4436",
+        "trim": "#8a7a5a",
+        "tall": 0.96
+      },
+      "barks": [
+        "Hm? Joram? Ask me after.",
+        "Two winters on the bridge, the two of us.",
+        "He hummed. One note, low."
+      ]
+    },
+    "tomas": {
+      "name": "Reeds-Miner Tomas",
+      "short": "Tomas",
+      "role": "Timber-cutter",
+      "portrait": "townsman",
+      "zone": "reach",
+      "pos": [
+        2010,
+        2440
+      ],
+      "yaw": -1,
+      "tree": "tomas",
+      "wander": 0,
+      "look": {
+        "skin": "#b08560",
+        "hair": "#5a4a38",
+        "hairStyle": "short",
+        "beard": true,
+        "coat": "#4b4133",
+        "trim": "#85724f",
+        "apron": "#5d5342",
+        "glove": true,
+        "tall": 1.02
+      },
+      "barks": [
+        "The wagons do not creak any more. They hum.",
+        "Quiet, mind. The bough rings like a bell.",
+        "Carry it. Do not run with it."
+      ]
+    },
     "tobiah": {
       "name": "Tobiah Marsh",
       "short": "Tobiah",
@@ -1488,6 +1575,67 @@
         "Night shift. Keep it under the pumps.",
         "The Legionnaire in Depot Three walks when it hears boots.",
         "I signed on to drill, not to whatever Stage Nine is."
+      ]
+    },
+    "sablewg": {
+      "name": "Sable",
+      "short": "Sable",
+      "role": "Archivist of the Veil",
+      "portrait": "sable",
+      "zone": "grove",
+      "pos": [
+        1180,
+        1580
+      ],
+      "yaw": 1,
+      "tree": "sablewg",
+      "wander": 0,
+      "look": {
+        "skin": "#c4b3a2",
+        "hair": "#1f1d1e",
+        "hairStyle": "long",
+        "coat": "#2b2a2f",
+        "trim": "#9b9686",
+        "cloak": "#232328",
+        "accent": "#c0a6ff",
+        "tall": 1,
+        "female": true
+      },
+      "barks": [
+        "A Hollow is a name with nowhere to go.",
+        "I am a list, not a cure.",
+        "The water remembers. That is the trouble with it."
+      ]
+    },
+    "vanedw": {
+      "name": "Captain Vane",
+      "short": "Vane",
+      "role": "The Drift-Kestrel",
+      "portrait": "vane",
+      "zone": "deepwoods",
+      "pos": [
+        1180,
+        1800
+      ],
+      "yaw": 1,
+      "tree": "vanedw",
+      "wander": 0,
+      "look": {
+        "skin": "#a97b58",
+        "hair": "#2f2a26",
+        "hairStyle": "short",
+        "beard": true,
+        "coat": "#3f5a63",
+        "trim": "#c8b083",
+        "cloak": "#7a3f2c",
+        "accent": "#d9a441",
+        "hat": true,
+        "tall": 1.02
+      },
+      "barks": [
+        "Children first, four to a line.",
+        "I did not cut the line this time.",
+        "She will lift. Do not tell her I said so."
       ]
     }
   },
@@ -3411,20 +3559,20 @@
       "pack": 2
     },
     {
-      "zone": "deepgrove",
+      "zone": "deepwoods",
       "type": "hound",
       "pos": [
-        1420,
-        1320
+        1900,
+        1300
       ],
       "pack": 3
     },
     {
-      "zone": "deepgrove",
+      "zone": "mausoleum",
       "type": "wearer",
       "pos": [
-        1100,
-        470
+        900,
+        380
       ],
       "boss": true
     }
@@ -3508,7 +3656,7 @@
     },
     "deepgrove": {
       "name": "The Deep Grove",
-      "sub": "the Stool and the Casing",
+      "sub": "the Stool",
       "kicker": "Greenroot Wood",
       "w": 2400,
       "h": 2200,
@@ -3523,6 +3671,63 @@
       "lamp": [
         1160,
         1900
+      ]
+    },
+    "rootvault": {
+      "name": "The Root-vault",
+      "sub": "under the Oakhaven quarry",
+      "kicker": "The Resonant Reach",
+      "w": 1800,
+      "h": 1600,
+      "ambience": "cave",
+      "music": "cave",
+      "light": 0.04,
+      "weather": "embers",
+      "entry": [
+        900,
+        1380
+      ],
+      "lamp": [
+        900,
+        1320
+      ]
+    },
+    "deepwoods": {
+      "name": "The Deep Woods",
+      "sub": "the Kestrel's camp",
+      "kicker": "The Spectral Woods",
+      "w": 2600,
+      "h": 2200,
+      "ambience": "deep",
+      "music": "deep",
+      "light": 0.16,
+      "weather": "fireflies",
+      "entry": [
+        1300,
+        2020
+      ],
+      "lamp": [
+        1260,
+        1950
+      ]
+    },
+    "mausoleum": {
+      "name": "The Mausoleum of Chords",
+      "sub": "the ring of lamps",
+      "kicker": "The Spectral Woods",
+      "w": 1800,
+      "h": 1700,
+      "ambience": "cave",
+      "music": "mausoleum",
+      "light": 0.12,
+      "weather": "motes",
+      "entry": [
+        900,
+        1500
+      ],
+      "lamp": [
+        900,
+        1440
       ]
     }
   },
@@ -3619,9 +3824,57 @@
       "zone": "deepgrove",
       "pos": [
         1100,
-        760
+        1000
+      ],
+      "name": "The Stool"
+    },
+    {
+      "zone": "rootvault",
+      "pos": [
+        900,
+        1320
+      ],
+      "name": "The cage landing"
+    },
+    {
+      "zone": "rootvault",
+      "pos": [
+        900,
+        520
       ],
       "name": "The Casing"
+    },
+    {
+      "zone": "deepwoods",
+      "pos": [
+        1260,
+        1950
+      ],
+      "name": "The south landing"
+    },
+    {
+      "zone": "deepwoods",
+      "pos": [
+        1300,
+        1700
+      ],
+      "name": "The Kestrel's camp"
+    },
+    {
+      "zone": "mausoleum",
+      "pos": [
+        900,
+        1440
+      ],
+      "name": "The narthex"
+    },
+    {
+      "zone": "mausoleum",
+      "pos": [
+        900,
+        380
+      ],
+      "name": "The ring of lamps"
     }
   ],
   "GATES": [
@@ -3658,7 +3911,7 @@
       ],
       "to": "depot",
       "tx": 240,
-      "ty": 1040,
+      "ty": 930,
       "label": "Depot Three",
       "need": "depot_open",
       "lockedText": "The adit is sealed with a Consortium lock. Kaelen spoke of a headframe."
@@ -3666,8 +3919,8 @@
     {
       "zone": "depot",
       "pos": [
-        130,
-        1060
+        240,
+        960
       ],
       "to": "reach",
       "tx": 640,
@@ -3704,14 +3957,14 @@
       "zone": "reach",
       "pos": [
         1900,
-        160
+        380
       ],
       "to": "deepgrove",
       "tx": 1180,
       "ty": 2040,
       "label": "The Deep Grove",
-      "need": "deepgrove_open",
-      "lockedText": "The gap in the oaks closes as you approach. The wood is not letting you in."
+      "need": "coil_done",
+      "lockedText": "The gap in the oaks closes as you approach. Kaelen's pass may open it."
     },
     {
       "zone": "deepgrove",
@@ -3723,6 +3976,80 @@
       "tx": 1900,
       "ty": 300,
       "label": "Out of the wood",
+      "back": true
+    },
+    {
+      "zone": "reach",
+      "pos": [
+        760,
+        2030
+      ],
+      "to": "rootvault",
+      "tx": 900,
+      "ty": 1120,
+      "label": "The Root-vault lift",
+      "need": "coil_done",
+      "lockedText": "The cage is chained until Kaelen sets the pass."
+    },
+    {
+      "zone": "rootvault",
+      "pos": [
+        900,
+        1480
+      ],
+      "to": "reach",
+      "tx": 760,
+      "ty": 1970,
+      "label": "The quarry headframe",
+      "back": true
+    },
+    {
+      "zone": "grove",
+      "pos": [
+        2920,
+        2100
+      ],
+      "to": "deepwoods",
+      "tx": 1300,
+      "ty": 1880,
+      "label": "The south landing",
+      "need": "part4",
+      "lockedText": "The Kestrel has not put down here yet."
+    },
+    {
+      "zone": "deepwoods",
+      "pos": [
+        1300,
+        2110
+      ],
+      "to": "grove",
+      "tx": 2920,
+      "ty": 2040,
+      "label": "Back to Whisper-Grove",
+      "back": true
+    },
+    {
+      "zone": "deepwoods",
+      "pos": [
+        1300,
+        330
+      ],
+      "to": "mausoleum",
+      "tx": 900,
+      "ty": 1500,
+      "label": "The Mausoleum of Chords",
+      "need": "part4"
+    },
+    {
+      "zone": "mausoleum",
+      "pos": [
+        900,
+        1600
+      ],
+      "to": "deepwoods",
+      "tx": 1300,
+      "ty": 430,
+      "label": "Out to the Deep Woods",
       "back": true
     }
   ],
@@ -3946,6 +4273,66 @@
         1300
       ],
       "respawn": 3
+    },
+    {
+      "zone": "rootvault",
+      "item": "brass",
+      "n": 1,
+      "pos": [
+        1360,
+        1160
+      ],
+      "respawn": 5
+    },
+    {
+      "zone": "rootvault",
+      "item": "silver",
+      "n": 1,
+      "pos": [
+        430,
+        1160
+      ],
+      "respawn": 5
+    },
+    {
+      "zone": "deepwoods",
+      "item": "glass",
+      "n": 1,
+      "pos": [
+        2050,
+        1600
+      ],
+      "respawn": 5
+    },
+    {
+      "zone": "deepwoods",
+      "item": "herb",
+      "n": 2,
+      "pos": [
+        760,
+        1500
+      ],
+      "respawn": 3
+    },
+    {
+      "zone": "mausoleum",
+      "item": "silver",
+      "n": 1,
+      "pos": [
+        420,
+        920
+      ],
+      "respawn": 5
+    },
+    {
+      "zone": "mausoleum",
+      "item": "glass",
+      "n": 1,
+      "pos": [
+        1380,
+        920
+      ],
+      "respawn": 5
     }
   ],
   "BENCH": {
@@ -4019,10 +4406,10 @@
     ]
   },
   "BOSS_GATE": {
-    "zone": "deepgrove",
+    "zone": "rootvault",
     "pos": [
-      1100,
-      560
+      900,
+      460
     ],
     "need": "coil_done"
   },
@@ -4182,6 +4569,21 @@
       "The oaks lean in, listening.",
       "A ring of pale mushrooms has come up around the Stool in the last hour.",
       "Something under the roots is sending in no key the Octave uses."
+    ],
+    "rootvault": [
+      "The pumps count under the floor, slow as a sleeper breathing.",
+      "Green light moves along a seam in the Root and does not come back.",
+      "Somewhere above, the cage knocks once against the shaft."
+    ],
+    "deepwoods": [
+      "Silver willow fronds touch the moss, and the moss lights where they touch.",
+      "The Kestrel ticks as she cools, a mile from anywhere she meant to be.",
+      "Far north, the Mausoleum of Chords rings once and thinks better of it."
+    ],
+    "mausoleum": [
+      "Four tombs wait under the lamps, each with its own note.",
+      "The bronze choir door holds a hum you feel in your teeth.",
+      "A lamp gutters, and the ring of light moves a hand’s width closer."
     ]
   },
   "CONTROLS": [

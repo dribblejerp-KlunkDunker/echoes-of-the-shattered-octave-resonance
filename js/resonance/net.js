@@ -16,6 +16,21 @@ RES.NET = (function () {
 
   function connected() { return !!(net && net.connected && net.connected()); }
   function role() { return net && net.role ? net.role() : null; }
+  function knownSongs() {
+    try {
+      const songs = (RES.GAME && RES.GAME.SONGS) || {};
+      return Object.keys(songs).filter(id => { const s = songs[id]; return s && (!s.skill || (G.skills && G.skills[s.skill])); });
+    } catch (e) { return []; }
+  }
+  function helloPacket() {
+    const p = G.player;
+    return {
+      name: G.name, level: p ? p.level : 1, calling: G.callingId, weapon: p ? p.weapon : 'sword',
+      look: p ? p.look : null, hp: p ? Math.round(p.hp) : 100, maxHp: p ? p.maxHp : 100,
+      voice: p ? p.voice : 40, maxVoice: p ? p.maxVoice : 40,
+      songs: knownSongs(),
+    };
+  }
 
   function make() {
     if (typeof NET19 === 'undefined') throw new Error('The together-link did not load.');
@@ -44,20 +59,18 @@ RES.NET = (function () {
       status = 'open';
       if (RES.UI) RES.UI.toast(peerName + ' is through the gate.', 'good');
       if (role() === 'guest' && G.player) {
-        net.send('res.hello', {
-          name: G.name, level: G.player.level, calling: G.callingId, weapon: G.player.weapon,
-          look: G.player.look,
-        });
+        net.send('res.hello', helloPacket(), { reliable: true });
       } else if (role() === 'host' && G.player && G.mode !== 'play' && G.mode !== 'battle') {
         RES.UI.startPlay();
         RES.UI.toast('A friend stepped into your Reach.', 'good');
       }
     });
     net.on('net:state', s => { status = s.state; G.net.status = s.state; if (RES.UI && s.state === 'closed') RES.UI.toast('The together-link closed.', 'voice'); });
-    net.on('net:lost', () => { G.net.connected = false; if (RES.UI) RES.UI.toast(peerName + ' has gone quiet. Keep going; they may return.', 'bad'); });
+    net.on('net:lost', () => { G.net.connected = false; if (RES.GAME.guestBattleGone) RES.GAME.guestBattleGone(); if (RES.UI) RES.UI.toast(peerName + ' has gone quiet. Keep going; they may return.', 'bad'); });
     net.on('net:back', p => { G.net.connected = true; peerName = (p && p.name) || peerName; if (RES.UI) RES.UI.toast(peerName + ' is back.', 'good'); });
     net.on('net:closed', () => {
-      const wasGuest = G.net.role === 'guest';
+      const wasGuest = G.net.role === 'guest', wasHost = G.net.role === 'host';
+      if (wasHost && RES.GAME.guestBattleGone) RES.GAME.guestBattleGone();
       G.net.connected = false; G.net.role = null; G.net.code = null; G.net.status = 'closed';
       if (G.net.hostActor) G.net.hostActor = null;
       if (wasGuest && G.mode === 'battle') { G.battle = null; G.mode = 'play'; if (RES.UI) RES.UI.battleEnd(); }
@@ -92,10 +105,7 @@ RES.NET = (function () {
     G.net.role = 'guest'; G.net.code = code; G.net.transport = transport; G.net.connected = true; G.net.status = 'open';
     status = 'open';
     if (G.player) {
-      n.send('res.hello', {
-        name: G.name, level: G.player.level, calling: G.callingId, weapon: G.player.weapon,
-        look: G.player.look,
-      }, { reliable: true });
+      n.send('res.hello', helloPacket(), { reliable: true });
     }
     if (RES.UI) {
       RES.UI.toast('Through the gate. Your friend keeps the hour; you keep your pack.', 'good');
@@ -122,7 +132,13 @@ RES.NET = (function () {
     net.off('res.hello'); net.off('res.intent'); net.off('res.cmd');
     net.on('res.hello', p => {
       if (!p || !p.name) return;
-      guestProfile = { name: String(p.name).slice(0, 24), look: p.look, weapon: p.weapon, level: p.level || 1, calling: p.calling };
+      guestProfile = {
+        name: String(p.name).slice(0, 24), look: p.look, weapon: p.weapon, level: p.level || 1,
+        calling: p.calling || 'blade',
+        songs: Array.isArray(p.songs) ? p.songs.filter(id => RES.GAME.SONGS && RES.GAME.SONGS[id]) : [],
+        hp: Number(p.hp) > 0 ? Number(p.hp) : 100, maxHp: Number(p.maxHp) > 0 ? Number(p.maxHp) : 100,
+        voice: Number(p.voice) >= 0 ? Number(p.voice) : 40, maxVoice: Number(p.maxVoice) > 0 ? Number(p.maxVoice) : 40,
+      };
       peerName = guestProfile.name;
       // materialise the guest in the host's world
       RES.GAME.setGuestIntent({ zone: G.zoneKey, mx: 0, my: 0, aimX: G.player.x, aimY: G.player.y });
@@ -134,7 +150,8 @@ RES.NET = (function () {
       RES.GAME.setGuestIntent(p);
     });
     net.on('res.cmd', p => {
-      // reserved for a future guest-led battle; the host currently calls the line
+      if (!p || p.kind !== 'battle') return;
+      if (RES.GAME.guestBattleCommand) RES.GAME.guestBattleCommand(p);
     });
   }
 
@@ -145,9 +162,8 @@ RES.NET = (function () {
 
   function hostSnapshot(state) {
     if (!net || role() !== 'host' || !connected()) return;
-    // include a small battle flag so the guest knows why the host has stopped
-    const s = Object.assign({}, state, { battle: G.battle ? { phase: G.battle.phase, round: G.battle.round, boss: !!G.battle.boss } : null });
-    net.send('res.snap', s, { reliable: false });
+    // snapshotState carries the battle view the guest seat renders.
+    net.send('res.snap', state, { reliable: false });
   }
 
   function sendEvent(e) {
@@ -223,6 +239,7 @@ RES.NET = (function () {
         weapon: data.companion.id === 'kaelen' ? 'longsword' : 'knife', seed: 4, state: {}, height: 96, radius: 12,
       };
     } else G.net.hostCompanion = null;
+    if (RES.GAME.applyHostBattle) RES.GAME.applyHostBattle(data.battle || null);
     if (RES.UI) RES.UI.refreshHUD();
   }
 
@@ -236,10 +253,18 @@ RES.NET = (function () {
   function guestName() { return guestProfile ? guestProfile.name : 'Traveller'; }
   function guestLook() { return guestProfile ? guestProfile.look : null; }
   function guestWeapon() { return guestProfile ? guestProfile.weapon : null; }
+  function guestCalling() { return guestProfile ? guestProfile.calling : null; }
+  function guestSongs() { return guestProfile ? guestProfile.songs : []; }
+  function guestLevel() { return guestProfile ? guestProfile.level : 1; }
+  function guestVitals() { return guestProfile ? { hp: guestProfile.hp, maxHp: guestProfile.maxHp, voice: guestProfile.voice, maxVoice: guestProfile.maxVoice } : { hp: 100, maxHp: 100, voice: 40, maxVoice: 40 }; }
+  function sendCmd(p) {
+    if (!net || role() !== 'guest' || !connected()) return;
+    net.send('res.cmd', p, { reliable: true });
+  }
 
   return {
-    host, join, leave, guestTick, hostSnapshot, sendWelcome, sendEvent,
-    hostEvent: sendEvent, role, connected, guestName, guestLook, guestWeapon,
+    host, join, leave, guestTick, hostSnapshot, sendWelcome, sendEvent, sendCmd,
+    hostEvent: sendEvent, role, connected, guestName, guestLook, guestWeapon, guestCalling, guestSongs, guestLevel, guestVitals,
     code: () => code, status: () => status, peer: () => peerName, hostBattle: () => hostBattle,
     get lastError() { return lastErr; },
   };

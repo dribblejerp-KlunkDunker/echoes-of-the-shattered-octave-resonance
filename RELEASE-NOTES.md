@@ -1,0 +1,48 @@
+# Resonance — Book One Definitive
+
+**Night Two release notes — 29 November 2026**
+
+Book One Definitive is the Night Two content pass on the existing Book One build. The book is playable from a fresh chronicle to its ending, and the M2 content queue is complete. This is not yet a public 1.0 release candidate: the 100% render-scale performance gate and a human balance/audio review remain open.
+
+## What changed
+
+- **Eight authored zones.** The Root-vault, Deep Woods, and Mausoleum gained their own palettes, props, light, weather, and transitions, joining Oakhaven, the Reach, Depot Three, Whisper-Grove, and the Deep Grove. No external art was added.
+- **Full side-quest mechanics.** *The Ringing Wood* supports wool, live gust, and thrown-stone covers, plus the hound interruption and Tomas's call-off. Ada's late Kaelen reed path is available through Part Four. *Telling the Bees* now has a real noise threshold and its own refusal.
+- **Camp life.** Thirty short lines cover five speakers across early, mid, and late phases in the Part Three and Part Four camps.
+- **Codex and journal.** All 24 codex entries follow story order, with 17 main beats tied to chronicle stages. Each of the four parts has a journal recap. Codex progress is saved separately and migrates from older saves.
+- **Audio layers.** Every zone has a synthesized ambient bed, the generative score continues underneath, battles add a low pulse layer, and bosses have a three-note sting. No audio files, samples, or dependencies were added.
+- **Guest battle control.** A co-op guest joins the host's battle as a real party member and can attack, guard, use a calling ability, or sing on their turn. The host remains authoritative.
+- **Calling contracts.** Quick Hands, The Ledger, the glass-fire burn, Load-Bearing, field Iron Guard's heavy-blow block, weapon speed, and the field/command guard split are implemented. The harness is at 35 checks, including a six-calling three-hound simulation. No damage number was tuned.
+
+## Compatibility and scope
+
+- No new zones, callings, endings, named characters, or external assets.
+- Saves remain v2; v1 saves migrate without losing quests, flags, inventory, position, or codex progress where the old data still exists.
+- Co-op remains host-authoritative. Items and flee stay with the host; the public PeerJS path was not re-tested in this pass.
+- The work is committed on the feature branch and merged into local main; no push or deployment was performed.
+
+## Verification
+
+| Check | Command | Result |
+|---|---|---|
+| Content graph | `node tools/resonance/validate.mjs` | Pass — 8 zones, 20 dialogue trees, 183 nodes, 18 NPCs, 8 quests, 7 enemies, 4 endings, 24 codex entries |
+| Syntax | `node --check js/resonance/*.js` | Pass — all nine runtime scripts |
+| Regression harness | `node tools/resonance/regress.mjs` | Pass — 35/35 (includes the four boss HP pools, deterministic battle moves and the six-calling hound simulation) |
+| Whitespace | `git diff --check` | Pass |
+| Local page | `python3 -m http.server 3000` | HTTP 200 |
+| Route and saves | regression harness | Book One reaches stage 17/ending; v1 split-zone and codex migration pass; v2 roundtrip passes |
+
+The M2.5 browser check also confirmed a running AudioContext, distinct bed names in all eight zones, and battle-layer start/stop through a real battle. That was a state check, not a listening test.
+
+## Known limitations
+
+- At 100% render scale the cloud software canvas measured Oakhaven 40.7 FPS, Whisper-Grove 42.1 FPS, and a boss battle 48.4 FPS. 0.7× held 60 FPS. Adaptive resolution remains opt-in.
+- The route and boss proofs are API-driven and use accelerated battles; they prove reachability and phase logic, not a normal-difficulty no-consumable win.
+- Guest song and ability commands are implemented but were not exercised end-to-end in the two-tab smoke; guest attack and guard were.
+- The synthesized audio balance and timbre have not had a human audition.
+- A physical phone and screen-reader validation were not possible in this environment.
+- The preview host still returns `403` for `manifest.webmanifest`; play is unaffected.
+
+## Next
+
+The next M3 packet is the calling-identity story half: one calling-specific solution in at least three main-story scenes, then encounter packs that ask for guarding, positioning, song timing, or target priority. The calling mechanics and the shared hound-park simulation are already in. Damage tuning still waits until those scenes, the encounter matrix, the difficulty option and a boss retry path are reviewed.

@@ -15,12 +15,15 @@ RES.ENGINE = (function () {
   const lerp = (a, b, t) => a + (b - a) * t;
   const smooth = t => t * t * (3 - 2 * t);
 
-  let canvas, ctx, dpr = 1, cssW = 1600, cssH = 900, renderScale = 1;
+  let canvas, ctx, dpr = 1, cssW = 1600, cssH = 900, renderScale = 1, adaptiveScale = 1;
   let vw = 1600, vh = 900, scale = 1;
+  let autoScale = false, perfAccum = 0, perfFrames = 0, reducedMotion = false;
   const cam = { x: 1500, y: 1200, tx: 1500, ty: 1200, zoom: 1, tz: 1, shake: 0, shakeT: 0, shakeDur: 0, lead: 0 };
   let time = 0;
   const particles = [], floaters = [], slashes = [], rings = [], notesFx = [];
   let glowC, glowG, bloomC, bloomG;
+  const lightSprites = new Map(), shadowSprites = new Map();
+  let lowHealthGrad = null;
   let vignette = null, grainPat = null;
   let zone = null;
   let flash = { r: 255, g: 200, b: 140, a: 0, t: 0, dur: 0 };
@@ -38,26 +41,52 @@ RES.ENGINE = (function () {
     bloomC = document.createElement('canvas'); bloomG = bloomC.getContext('2d');
     resize();
     window.addEventListener('resize', resize);
-    makeVignette();
     return true;
   }
   function resize() {
     if (!canvas) return;
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // A painted canvas gains little from a 2x backbuffer; cap it so retina
+    // displays do not pay for four times the fill and composite work.
+    dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     const rect = canvas.getBoundingClientRect();
     cssW = Math.max(320, rect.width || window.innerWidth);
     cssH = Math.max(240, rect.height || window.innerHeight);
-    const rq = renderScale;
+    const rq = renderScale * adaptiveScale;
     canvas.width = Math.round(cssW * dpr * rq);
     canvas.height = Math.round(cssH * dpr * rq);
     vh = 900; vw = vh * (cssW / cssH);
     scale = cssH / vh;
     glowC.width = Math.round(cssW * .5); glowC.height = Math.round(cssH * .5);
     bloomC.width = Math.round(cssW * .28); bloomC.height = Math.round(cssH * .28);
+    lowHealthGrad = null;
     makeVignette();
   }
   function setQuality(q) { Object.assign(quality, q || {}); }
-  function setRenderScale(v) { renderScale = clamp(v || 1, .6, 1.5); resize(); }
+  function setRenderScale(v) {
+    const next = clamp(v || 1, .6, 1.5);
+    if (next === renderScale) return;
+    renderScale = next; adaptiveScale = 1; resize();
+  }
+  function setAutoScale(v) {
+    const next = v !== false;
+    if (next === autoScale) return;
+    autoScale = next; adaptiveScale = 1; resize();
+  }
+  function setReducedMotion(v) { reducedMotion = !!v; }
+  // If the browser cannot hold a useful frame rate, step the backbuffer down
+  // before sacrificing lighting or animation detail. This is separate from the
+  // player's chosen render scale, which remains the ceiling.
+  function tickPerformance(dt) {
+    if (!autoScale || !canvas || dt <= 0 || document.hidden) return;
+    perfAccum += dt; perfFrames++;
+    if (perfAccum < 1.15) return;
+    const fps = perfFrames / perfAccum;
+    perfAccum = 0; perfFrames = 0;
+    let next = adaptiveScale;
+    if (fps < 52 && next > .6) next = Math.max(.6, next - .1);
+    else if (fps > 58 && next < 1) next = Math.min(1, next + .04);
+    if (Math.abs(next - adaptiveScale) > .001) { adaptiveScale = next; resize(); }
+  }
   function makeVignette() {
     vignette = P.mk(cssW, cssH);
     const g = vignette.getContext('2d');
@@ -66,15 +95,21 @@ RES.ENGINE = (function () {
     grd.addColorStop(.62, 'rgba(8,6,4,.10)');
     grd.addColorStop(1, 'rgba(5,4,3,.55)');
     g.fillStyle = grd; g.fillRect(0, 0, cssW, cssH);
+    // Bake the subtle warm/cool grade into the vignette plate. They were two
+    // separate fullscreen composites; one source-over plate keeps the tint
+    // while removing a soft-light blend from every frame.
+    const tint = g.createLinearGradient(0, 0, 0, cssH);
+    tint.addColorStop(0, 'rgba(255,190,110,.08)'); tint.addColorStop(.55, 'rgba(0,0,0,0)'); tint.addColorStop(1, 'rgba(30,50,80,.09)');
+    g.fillStyle = tint; g.fillRect(0, 0, cssW, cssH);
   }
   function setZone(z) { zone = z; }
-  function shake(amount, dur) { cam.shake = Math.max(cam.shake, amount); cam.shakeDur = Math.max(cam.shakeDur, dur || .3); cam.shakeT = cam.shakeDur; }
-  function screenFlash(r, g, b, a, dur) { flash = { r, g, b, a, t: dur || .3, dur: dur || .3 }; }
+  function shake(amount, dur) { if (reducedMotion) return; cam.shake = Math.max(cam.shake, amount); cam.shakeDur = Math.max(cam.shakeDur, dur || .3); cam.shakeT = cam.shakeDur; }
+  function screenFlash(r, g, b, a, dur) { if (reducedMotion) a = (a || .3) * .3; flash = { r, g, b, a, t: dur || .3, dur: dur || .3 }; }
   function hurtFlash(a) { hurt = Math.max(hurt, a || .5); }
   function cameraTo(x, y, zoom, snap) {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     cam.tx = x; cam.ty = y; if (Number.isFinite(zoom) && zoom > 0) cam.tz = zoom;
-    if (snap) { cam.x = x; cam.y = y; cam.zoom = cam.tz; }
+    if (snap || reducedMotion) { cam.x = x; cam.y = y; cam.zoom = cam.tz; }
   }
   function setCinematic(c) { titleCam = c; }
 
@@ -172,6 +207,14 @@ RES.ENGINE = (function () {
     cam.y = clamp(cam.y, halfH, Math.max(halfH, zone.h - halfH));
   }
 
+  // Weather that drifts with the camera: one table, one spawn path. Only
+  // fireflies pulse, so only they carry a particle type.
+  const DRIFT = {
+    fireflies: { rate: 1.4, life: [5, 9], max: 9, size: [1.6, 3.2], col: ['#d8e89a'], vx: 12, vy: [-5, 5], drag: .01, type: 'firefly' },
+    motes: { rate: 2.2, life: [7, 12], max: 12, size: [.8, 2.2], col: ['#e6dcf4', '#bfb2d4'], vx: 6, vy: [-11, -3], drag: .002 },
+    embers: { rate: 2.8, life: [3, 6], max: 6, size: [.7, 2.2], col: ['#e8b05a', '#e8b05a', '#8ee6d2'], vx: 12, vy: [-28, -10], drag: .01 },
+  };
+
   function weather(dt, z, game) {
     const kind = z.def.weather;
     const r = Math.random;
@@ -180,8 +223,16 @@ RES.ENGINE = (function () {
       if (r() < dt * 8) addParticle({ x: cam.x + (r() - .5) * vw * 1.2, y: cam.y - vh * .55, vx: 12 + r() * 30, vy: 16 + r() * 22, life: 8, max: 8, size: 4 + r() * 5, col: r() > .5 ? '#a56a32' : '#8a6a3a', type: 'leaf', rot: r() * 6.3, vr: (r() - .5) * 3, drag: .002 });
     } else if (kind === 'petals') {
       if (r() < dt * 7) addParticle({ x: cam.x + (r() - .5) * vw * 1.2, y: cam.y - vh * .55, vx: 8 + r() * 18, vy: 12 + r() * 16, life: 9, max: 9, size: 3 + r() * 3, col: r() > .5 ? '#c8a6cf' : '#e0c4d6', type: 'petal', rot: r() * 6.3, vr: (r() - .5) * 2, drag: .001 });
-    } else if (kind === 'fireflies') {
-      if (r() < dt * 1.4) addParticle({ x: cam.x + (r() - .5) * vw, y: cam.y + (r() - .5) * vh * .8, vx: (r() - .5) * 12, vy: (r() - .5) * 10, life: 5 + r() * 4, max: 9, size: 1.6 + r() * 1.6, col: '#d8e89a', type: 'firefly', glow: true, drag: .01 });
+    } else if (DRIFT[kind]) {
+      const d = DRIFT[kind];
+      if (r() < dt * d.rate) addParticle({
+        x: cam.x + (r() - .5) * vw, y: cam.y + (r() - .5) * vh * .8,
+        vx: (r() - .5) * d.vx, vy: lerp(d.vy[0], d.vy[1], r()),
+        life: lerp(d.life[0], d.life[1], r()), max: d.max,
+        size: lerp(d.size[0], d.size[1], r()),
+        col: d.col[(r() * d.col.length) | 0],
+        type: d.type, glow: true, rot: r() * 6.3, drag: d.drag,
+      });
     } else if (kind === 'rain') {
       if (r() < dt * 90) addParticle({ x: cam.x + (r() - .5) * vw * 1.4, y: cam.y - vh * .6, vx: 40, vy: 460 + r() * 120, life: 2, max: 2, size: 1 + r() * 1.4, col: 'rgba(190,210,220,.45)', type: 'rain', drag: 0 });
     }
@@ -189,27 +240,42 @@ RES.ENGINE = (function () {
 
   // ---------------------------------------------------------------- draw helpers
   function worldPath() {
-    ctx.setTransform(dpr * renderScale, 0, 0, dpr * renderScale, 0, 0);
+    ctx.setTransform(dpr * renderScale * adaptiveScale, 0, 0, dpr * renderScale * adaptiveScale, 0, 0);
     const sx = (Math.random() - .5) * cam.shake * 10, sy = (Math.random() - .5) * cam.shake * 10;
     ctx.translate(cssW / 2 + sx, cssH / 2 + sy);
     ctx.scale(scale * cam.zoom, scale * cam.zoom);
     ctx.translate(-cam.x, -cam.y);
   }
   function screenPath() {
-    ctx.setTransform(dpr * renderScale, 0, 0, dpr * renderScale, 0, 0);
+    ctx.setTransform(dpr * renderScale * adaptiveScale, 0, 0, dpr * renderScale * adaptiveScale, 0, 0);
   }
   function inView(x, y, pad) {
     const halfW = vw / (2 * cam.zoom) + (pad || 160), halfH = vh / (2 * cam.zoom) + (pad || 160);
     return x > cam.x - halfW && x < cam.x + halfW && y > cam.y - halfH && y < cam.y + halfH;
   }
+  function lightSprite(col) {
+    let c = lightSprites.get(col);
+    if (c) return c;
+    c = P.mk(128, 128);
+    const g = c.getContext('2d');
+    const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    grd.addColorStop(0, P.rgba(col, .75));
+    grd.addColorStop(.4, P.rgba(col, .3));
+    grd.addColorStop(1, P.rgba(col, 0));
+    g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
+    if (lightSprites.size > 64) lightSprites.clear();
+    lightSprites.set(col, c);
+    return c;
+  }
   function glowCircle(x, y, r, col, a) {
     if (!quality.bloom) return;
     const gx = (x - cam.x) * (glowC.width / (vw / cam.zoom)) + glowC.width / 2;
     const gy = (y - cam.y) * (glowC.width / (vw / cam.zoom)) + glowC.height / 2;
-    const gr = r * (glowC.width / (vw / cam.zoom));
-    const grd = glowG.createRadialGradient(gx, gy, 0, gx, gy, Math.max(1, gr));
-    grd.addColorStop(0, P.rgba(col, a == null ? .6 : a)); grd.addColorStop(1, P.rgba(col, 0));
-    glowG.fillStyle = grd; glowG.beginPath(); glowG.arc(gx, gy, Math.max(1, gr), 0, TAU); glowG.fill();
+    const gr = Math.max(1, r * (glowC.width / (vw / cam.zoom)));
+    const spr = lightSprite(col);
+    glowG.globalAlpha = (a == null ? .6 : a) / .75;
+    glowG.drawImage(spr, gx - gr, gy - gr, gr * 2, gr * 2);
+    glowG.globalAlpha = 1;
   }
 
   // ---------------------------------------------------------------- render
@@ -222,9 +288,10 @@ RES.ENGINE = (function () {
     glowG.setTransform(1, 0, 0, 1, 0, 0); glowG.clearRect(0, 0, glowC.width, glowC.height);
 
     worldPath();
-    // ground
+    // ground: draw only the visible source rectangle instead of sampling and
+    // rasterizing the whole 3,000 x 2,200 painting every frame
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(zone.ground, 0, 0, zone.ground.width, zone.ground.height, 0, 0, zone.w, zone.h);
+    drawVisibleGround();
     drawWater(tod);
     drawGroundDecals(game);
     drawTelegraphs(game);
@@ -236,9 +303,15 @@ RES.ENGINE = (function () {
       draws.push({ y: o.sortY, o });
     }
     const actors = (game && game.drawActors) ? game.drawActors() : [];
-    for (const a of actors) draws.push({ y: a.sortY || a.y, a });
+    for (const a of actors) {
+      if (!inView(a.x, a.y, 220)) continue;
+      draws.push({ y: a.sortY || a.y, a });
+    }
     const pickups = (game && game.pickupDraws) ? game.pickupDraws() : [];
-    for (const p of pickups) draws.push({ y: p.y, p });
+    for (const p of pickups) {
+      if (!inView(p.x, p.y, 100)) continue;
+      draws.push({ y: p.y, p });
+    }
     draws.sort((a, b) => a.y - b.y);
 
     // shadows first
@@ -267,6 +340,18 @@ RES.ENGINE = (function () {
     screenPath();
     if (vignette) ctx.drawImage(vignette, 0, 0, cssW, cssH);
     drawScreenFx(game, night);
+  }
+
+  function drawVisibleGround() {
+    const g = zone.ground;
+    if (!g) return;
+    const halfW = vw / (2 * cam.zoom), halfH = vh / (2 * cam.zoom);
+    const x0 = Math.max(0, cam.x - halfW - 2), x1 = Math.min(zone.w, cam.x + halfW + 2);
+    const y0 = Math.max(0, cam.y - halfH - 2), y1 = Math.min(zone.h, cam.y + halfH + 2);
+    if (x1 <= x0 || y1 <= y0) return;
+    const sx = x0 / zone.w * g.width, sy = y0 / zone.h * g.height;
+    const sw = (x1 - x0) / zone.w * g.width, sh = (y1 - y0) / zone.h * g.height;
+    ctx.drawImage(g, sx, sy, sw, sh, x0, y0, x1 - x0, y1 - y0);
   }
 
   function sunAmount(tod) {
@@ -355,13 +440,26 @@ RES.ENGINE = (function () {
     ctx.beginPath(); ctx.ellipse(o.x + 6, o.y - 2, s[0] / 2, s[1] / 2, 0, 0, TAU); ctx.fill();
     ctx.restore();
   }
+  function actorShadowSprite(rad) {
+    const key = Math.max(6, Math.round(rad * 2) / 2);
+    let c = shadowSprites.get(key);
+    if (c) return c;
+    const w = Math.ceil(key * 4), h = Math.ceil(key * 2);
+    c = P.mk(w, h);
+    const g = c.getContext('2d');
+    const grd = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, key * 1.8);
+    grd.addColorStop(0, 'rgba(5,5,4,.55)'); grd.addColorStop(.6, 'rgba(5,5,4,.28)'); grd.addColorStop(1, 'rgba(5,5,4,0)');
+    g.save(); g.translate(w / 2, h / 2); g.scale(1, .42);
+    g.fillStyle = grd; g.beginPath(); g.arc(0, 0, key * 1.8, 0, TAU); g.fill(); g.restore();
+    if (shadowSprites.size > 24) shadowSprites.clear();
+    shadowSprites.set(key, c);
+    return c;
+  }
   function drawActorShadow(a) {
     if (!quality.shadows) return;
-    const rad = a.radius || 14;
+    const spr = actorShadowSprite(a.radius || 14);
     ctx.save(); ctx.globalAlpha = .42;
-    const grd = ctx.createRadialGradient(a.x, a.y, 0, a.x, a.y, rad * 1.8);
-    grd.addColorStop(0, 'rgba(5,5,4,.55)'); grd.addColorStop(.6, 'rgba(5,5,4,.28)'); grd.addColorStop(1, 'rgba(5,5,4,0)');
-    ctx.fillStyle = grd; ctx.beginPath(); ctx.ellipse(a.x + 4, a.y - 1, rad * 1.7, rad * .7, 0, 0, TAU); ctx.fill();
+    ctx.drawImage(spr, a.x + 4 - spr.width / 2, a.y - 1 - spr.height / 2);
     ctx.restore();
   }
 
@@ -434,6 +532,10 @@ RES.ENGINE = (function () {
       ctx.beginPath(); ctx.arc(0, 0, r, a - half, a + half); ctx.stroke();
       ctx.globalAlpha = (1 - p) * .4; ctx.lineWidth = (s.width || 8) * .35;
       ctx.beginPath(); ctx.arc(0, 0, r - 6, a - half * .8, a + half * .8); ctx.stroke();
+      // a hot core makes the cut read before the glow does
+      ctx.globalAlpha = (1 - p) * .55; ctx.strokeStyle = 'rgba(255,255,238,.95)';
+      ctx.lineWidth = Math.max(1, (s.width || 8) * .14);
+      ctx.beginPath(); ctx.arc(0, 0, r - 2, a - half * .92, a + half * .92); ctx.stroke();
       ctx.restore();
     }
     for (const r of rings) {
@@ -469,6 +571,7 @@ RES.ENGINE = (function () {
 
   function drawParticles() {
     for (const p of particles) {
+      if (!inView(p.x, p.y, 80)) continue;
       const a = clamp(p.life / p.max, 0, 1);
       ctx.save(); ctx.globalAlpha = a;
       if (p.type === 'streak') {
@@ -500,6 +603,7 @@ RES.ENGINE = (function () {
 
   function drawSmoke() {
     for (const s of smokePuffs) {
+      if (!inView(s.x, s.y, 80)) continue;
       const a = (1 - s.t / s.life) * .16;
       ctx.save(); ctx.globalAlpha = a;
       const grd = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, s.size);
@@ -524,6 +628,7 @@ RES.ENGINE = (function () {
 
   function drawFloaters() {
     for (const f of floaters) {
+      if (!inView(f.x, f.y, 80)) continue;
       const p = f.t / f.life;
       ctx.save();
       ctx.globalAlpha = 1 - Math.pow(p, 2);
@@ -566,19 +671,16 @@ RES.ENGINE = (function () {
     for (const l of zone.lights) {
       if (!inView(l.x, l.y, 500)) continue;
       const flick = 1 + Math.sin(time * 7 + l.seed) * l.flicker;
-      const grd = lg.createRadialGradient(l.x, l.y, 0, l.x, l.y, l.r);
-      const col = l.col;
-      grd.addColorStop(0, P.rgba(col, .75 * lampStrength * flick * l.i));
-      grd.addColorStop(.4, P.rgba(col, .3 * lampStrength * flick * l.i));
-      grd.addColorStop(1, P.rgba(col, 0));
-      lg.fillStyle = grd; lg.beginPath(); lg.arc(l.x, l.y, l.r, 0, TAU); lg.fill();
+      lg.globalAlpha = lampStrength * flick * l.i;
+      lg.drawImage(lightSprite(l.col), l.x - l.r, l.y - l.r, l.r * 2, l.r * 2);
     }
+    lg.globalAlpha = 1;
     // spell lights
     if (game && game.activeLights) for (const l of game.activeLights) {
-      const grd = lg.createRadialGradient(l.x, l.y, 0, l.x, l.y, l.r);
-      grd.addColorStop(0, P.rgba(l.col, .8)); grd.addColorStop(1, P.rgba(l.col, 0));
-      lg.fillStyle = grd; lg.beginPath(); lg.arc(l.x, l.y, l.r, 0, TAU); lg.fill();
+      lg.globalAlpha = .8;
+      lg.drawImage(lightSprite(l.col), l.x - l.r, l.y - l.r, l.r * 2, l.r * 2);
     }
+    lg.globalAlpha = 1;
     // sun shafts through the town and trees, only in daylight/dusk
     if (baseDark > .2 && sun > .25) {
       lg.globalAlpha = .1 * sun;
@@ -602,14 +704,13 @@ RES.ENGINE = (function () {
     ctx.drawImage(lm, 0, 0, cssW, cssH);
     ctx.restore();
     // warm halos
-    ctx.save(); ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = .35 + night * .3;
+    ctx.save(); ctx.globalCompositeOperation = 'screen';
     for (const l of zone.lights) {
       if (!inView(l.x, l.y, 300)) continue;
       const sxp = (l.x - cam.x) * scale * cam.zoom + cssW / 2, syp = (l.y - cam.y) * scale * cam.zoom + cssH / 2;
       const rad = l.r * scale * cam.zoom * .5;
-      const grd = ctx.createRadialGradient(sxp, syp, 0, sxp, syp, rad);
-      grd.addColorStop(0, P.rgba(l.col, .35 * l.i)); grd.addColorStop(1, P.rgba(l.col, 0));
-      ctx.fillStyle = grd; ctx.beginPath(); ctx.arc(sxp, syp, rad, 0, TAU); ctx.fill();
+      ctx.globalAlpha = (.35 + night * .3) * l.i * .47;
+      ctx.drawImage(lightSprite(l.col), sxp - rad, syp - rad, rad * 2, rad * 2);
     }
     ctx.restore();
     hurt = Math.max(0, hurt);
@@ -639,45 +740,59 @@ RES.ENGINE = (function () {
   function drawGlow() {
     if (!quality.bloom) return;
     screenPath();
-    ctx.save(); ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = .85;
-    ctx.filter = 'blur(10px)';
-    ctx.drawImage(glowC, 0, 0, cssW, cssH);
-    ctx.filter = 'none';
-    ctx.globalAlpha = .25;
-    ctx.drawImage(glowC, 0, 0, cssW, cssH);
+    // Downsample the half-res glow field into the existing low-res bloom
+    // buffer and let the bilinear upscale do the softness. This replaces a
+    // full-resolution CSS blur with two cheap image scales per frame.
+    const bw = bloomC.width, bh = bloomC.height;
+    bloomG.setTransform(1, 0, 0, 1, 0, 0);
+    bloomG.globalCompositeOperation = 'source-over';
+    bloomG.clearRect(0, 0, bw, bh);
+    bloomG.imageSmoothingEnabled = true;
+    bloomG.drawImage(glowC, 0, 0, glowC.width, glowC.height, 0, 0, bw, bh);
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    ctx.imageSmoothingEnabled = true;
+    // One low-res screen blend replaces the old two full-size passes.
+    ctx.globalAlpha = 1;
+    ctx.drawImage(bloomC, 0, 0, cssW, cssH);
     ctx.restore();
   }
 
   function drawScreenFx(game, night) {
-    // subtle grade: warm highlights, cool shadows
-    ctx.save();
-    ctx.globalCompositeOperation = 'soft-light';
-    ctx.globalAlpha = .16;
-    const grd = ctx.createLinearGradient(0, 0, 0, cssH);
-    grd.addColorStop(0, 'rgba(255,190,110,.5)'); grd.addColorStop(.55, 'rgba(0,0,0,0)'); grd.addColorStop(1, 'rgba(30,50,80,.55)');
-    ctx.fillStyle = grd; ctx.fillRect(0, 0, cssW, cssH);
-    ctx.restore();
     if (flash.t > 0) {
       ctx.save(); ctx.globalAlpha = (flash.t / flash.dur) * flash.a;
       ctx.fillStyle = 'rgb(' + flash.r + ',' + flash.g + ',' + flash.b + ')'; ctx.fillRect(0, 0, cssW, cssH); ctx.restore();
     }
     // low-health edge pulse
     if (game && game.player && game.mode === 'play' && game.player.hp / game.player.maxHp < .25) {
-      const pulse = .18 + Math.sin(time * 5) * .08;
+      const pulse = reducedMotion ? .18 : .18 + Math.sin(time * 5) * .08;
       ctx.save(); ctx.globalAlpha = pulse;
-      const rg = ctx.createRadialGradient(cssW / 2, cssH / 2, cssH * .3, cssW / 2, cssH / 2, cssH * .75);
-      rg.addColorStop(0, 'rgba(120,0,0,0)'); rg.addColorStop(1, 'rgba(160,10,6,.9)');
-      ctx.fillStyle = rg; ctx.fillRect(0, 0, cssW, cssH); ctx.restore();
+      if (!lowHealthGrad) {
+        lowHealthGrad = ctx.createRadialGradient(cssW / 2, cssH / 2, cssH * .3, cssW / 2, cssH / 2, cssH * .75);
+        lowHealthGrad.addColorStop(0, 'rgba(120,0,0,0)'); lowHealthGrad.addColorStop(1, 'rgba(160,10,6,.9)');
+      }
+      ctx.fillStyle = lowHealthGrad; ctx.fillRect(0, 0, cssW, cssH); ctx.restore();
     }
   }
 
   // ---------------------------------------------------------------- audio
   const Audio_ = (function () {
-    let ac = null, master, music, sfx, windG, padG, started = false;
-    let zoneKey = 'oakhaven', muted = false, musicOn = true;
-    let noiseBuf = null, nextBeat = 0, beatI = 0, windSrc = null;
-    const ROOT = { oakhaven: 174.61, reach: 196, depot: 146.83, grove: 220, deepgrove: 130.81 };
+    let ac = null, master, music, sfx, windG, padG, battleG, started = false;
+    let zoneKey = 'oakhaven', muted = false, musicOn = true, battleOn = false;
+    let noiseBuf = null, nextBeat = 0, beatI = 0, windSrc = null, bedFilter = null, padOscs = [];
+    let battleBeat = 0, nextBattleBeat = 0;
+    const ROOT = { oakhaven: 174.61, reach: 196, depot: 146.83, grove: 220, deepgrove: 130.81, rootvault: 98, deepwoods: 130.81, mausoleum: 164.81 };
     const SCALE = [0, 3, 5, 7, 10, 12, 15];
+    const BEDS = {
+      oakhaven: { name: 'hearth and rain', type: 'lowpass', freq: 520, q: .6, gain: .05, pad: [1, 1.5, 2], padGain: .08 },
+      reach: { name: 'wet grass', type: 'bandpass', freq: 360, q: .8, gain: .045, pad: [1, 1.5, 2.25], padGain: .07 },
+      depot: { name: 'brass and steam', type: 'lowpass', freq: 160, q: 1.8, gain: .022, pad: [1, 1.5, 1.98], padGain: .055 },
+      grove: { name: 'drowned marble', type: 'bandpass', freq: 720, q: .9, gain: .04, pad: [1, 1.2, 1.5], padGain: .065 },
+      deepgrove: { name: 'old green', type: 'lowpass', freq: 240, q: 1.2, gain: .035, pad: [1, 1.5, 2], padGain: .07 },
+      rootvault: { name: 'root and glass', type: 'lowpass', freq: 120, q: 2.2, gain: .025, pad: [1, 1.5, 2], padGain: .09 },
+      deepwoods: { name: 'silver willows', type: 'highpass', freq: 900, q: .5, gain: .022, pad: [1, 1.5, 2], padGain: .065 },
+      mausoleum: { name: 'choir stone', type: 'bandpass', freq: 480, q: 2.6, gain: .028, pad: [1, 1.5, 2.25], padGain: .06 },
+    };
     function init() {
       if (started) return;
       try {
@@ -687,22 +802,27 @@ RES.ENGINE = (function () {
         sfx = ac.createGain(); sfx.gain.value = .42; sfx.connect(master);
         noiseBuf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
         const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-        // wind bed
+        const bed = BEDS[zoneKey] || BEDS.oakhaven;
+        // ambient bed: filtered wind plus a zone-tuned pad
         windSrc = ac.createBufferSource(); windSrc.buffer = noiseBuf; windSrc.loop = true;
-        const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420; lp.Q.value = .6;
-        windG = ac.createGain(); windG.gain.value = .05;
-        windSrc.connect(lp); lp.connect(windG); windG.connect(master); windSrc.start();
-        // pad
+        bedFilter = ac.createBiquadFilter();
+        bedFilter.type = bed.type; bedFilter.frequency.value = bed.freq; bedFilter.Q.value = bed.q;
+        windG = ac.createGain(); windG.gain.value = bed.gain;
+        windSrc.connect(bedFilter); bedFilter.connect(windG); windG.connect(master); windSrc.start();
         padG = ac.createGain(); padG.gain.value = .0; padG.connect(music);
         const o1 = ac.createOscillator(), o2 = ac.createOscillator(), o3 = ac.createOscillator();
         o1.type = 'sine'; o2.type = 'sine'; o3.type = 'triangle';
-        o1.frequency.value = ROOT[zoneKey]; o2.frequency.value = ROOT[zoneKey] * 1.5; o3.frequency.value = ROOT[zoneKey] * 2;
+        padOscs = [o1, o2, o3];
+        padOscs.forEach((o, i) => { o.frequency.value = ROOT[zoneKey] * bed.pad[i]; });
         const og = ac.createGain(); og.gain.value = .12;
         o1.connect(og); o2.connect(og); o3.connect(og); og.connect(padG);
         o1.start(); o2.start(); o3.start();
-        padG.gain.linearRampToValueAtTime(.08, ac.currentTime + 3);
+        padG.gain.linearRampToValueAtTime(bed.padGain, ac.currentTime + 3);
+        // battle layer: a low pulse under the same generative score
+        battleG = ac.createGain(); battleG.gain.value = battleOn ? .13 : 0; battleG.connect(music);
         started = true;
         nextBeat = ac.currentTime + 1;
+        if (battleOn) { battleBeat = 0; nextBattleBeat = ac.currentTime + .05; }
         setInterval(schedule, 260);
       } catch (e) { started = false; }
     }
@@ -719,6 +839,14 @@ RES.ENGINE = (function () {
     function schedule() {
       if (!started || muted || !musicOn || !ac) return;
       const now = ac.currentTime;
+      if (battleOn && now >= nextBattleBeat) {
+        battleBeat++;
+        const root = ROOT[zoneKey] || 174.61;
+        if (battleBeat % 4 === 1) thump(root * .5, .26, .1, battleG);
+        if (battleBeat % 4 === 3) thump(root * .45, .15, .06, battleG);
+        if (battleBeat % 8 === 1) note(root * 1.5, .5, .04, 'triangle', battleG);
+        nextBattleBeat = now + .46;
+      }
       if (now < nextBeat) return;
       const root = ROOT[zoneKey] || 174.61;
       const deg = SCALE[(beatI * 3) % SCALE.length];
@@ -736,10 +864,22 @@ RES.ENGINE = (function () {
     }
     function setZone(k) {
       zoneKey = k;
-      if (started && windG) {
-        const target = k === 'depot' ? .012 : k === 'deepgrove' ? .035 : .05;
-        windG.gain.linearRampToValueAtTime(target, ac.currentTime + 2);
+      if (!started || !ac) return;
+      const bed = BEDS[k] || BEDS.oakhaven;
+      const t = ac.currentTime + .05;
+      if (bedFilter) {
+        bedFilter.type = bed.type;
+        bedFilter.frequency.setTargetAtTime(bed.freq, t, .8);
+        bedFilter.Q.setTargetAtTime(bed.q, t, .8);
       }
+      if (windG) windG.gain.setTargetAtTime(bed.gain, t, .8);
+      if (padG) padG.gain.setTargetAtTime(bed.padGain, t, .8);
+      padOscs.forEach((o, i) => o.frequency.setTargetAtTime((ROOT[k] || ROOT.oakhaven) * bed.pad[i], t, .8));
+    }
+    function setBattle(on) {
+      battleOn = !!on;
+      if (battleOn) { battleBeat = 0; nextBattleBeat = ac ? ac.currentTime + .05 : 0; }
+      if (battleG && ac) battleG.gain.setTargetAtTime(battleOn ? .13 : 0, ac.currentTime, .15);
     }
     function noiseBurst(dur, freq, q, vol, type) {
       if (!started || muted) return;
@@ -749,15 +889,15 @@ RES.ENGINE = (function () {
       const g = ac.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
       src.connect(f); f.connect(g); g.connect(sfx); src.start(t); src.stop(t + dur + .05);
     }
-    function thump(freq, dur, vol) {
+    function thump(freq, dur, vol, dest) {
       if (!started || muted) return;
       const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
       o.type = 'sine'; o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(Math.max(40, freq * .4), t + dur);
       g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
-      o.connect(g); g.connect(sfx); o.start(t); o.stop(t + dur + .03);
+      o.connect(g); g.connect(dest || sfx); o.start(t); o.stop(t + dur + .03);
     }
     const api = {
-      init, resume, setZone,
+      init, resume, setZone, setBattle,
       setMuted(v) { muted = !!v; if (master) master.gain.value = muted ? 0 : .8; },
       setMusic(v) { musicOn = !!v; if (music && ac) music.gain.value = musicOn ? .32 : 0; },
       setVolumes(musicV, sfxV) { if (music) music.gain.value = clamp(+musicV, 0, 1); if (sfx) sfx.gain.value = clamp(+sfxV, 0, 1); },
@@ -775,12 +915,24 @@ RES.ENGINE = (function () {
       pickup() { note(880, .18, .05, 'sine', sfx); setTimeout(() => note(1320, .25, .04, 'sine', sfx), 80); },
       hurt() { thump(120, .2, .1); noiseBurst(.18, 600, .7, .06); },
       death() { thump(60, 1.2, .18); note(110, 2, .05, 'sine', sfx); },
-      boss() { thump(45, 1.8, .22); noiseBurst(.8, 300, .5, .06, 'lowpass'); },
+      boss() {
+        if (!started || muted) return;
+        const root = ROOT[zoneKey] || 174.61;
+        thump(45, 1.1, .18);
+        note(root * .5, 1.4, .08, 'triangle', sfx);
+        setTimeout(() => note(root * .75, 1.2, .06, 'triangle', sfx), 110);
+        setTimeout(() => note(root, 1.6, .05, 'sine', sfx), 220);
+        noiseBurst(.5, 500, .7, .04, 'bandpass');
+      },
       tell() { note(300, .12, .03, 'triangle', sfx); },
       song(id) { const base = id === 'fifth' ? 116 : 174; [1, 1.2, 1.5, 1.8].forEach((m, i) => setTimeout(() => note(base * m, 1.8, .05, 'sine', sfx), i * 100)); },
       click() { note(420, .05, .03, 'sine', sfx); },
-      rain(v) { if (windG && started) windG.gain.linearRampToValueAtTime(v ? .09 : (zoneKey === 'depot' ? .012 : .05), ac.currentTime + 1.5); },
+      rain(v) { if (windG && started) windG.gain.linearRampToValueAtTime(v ? .09 : (BEDS[zoneKey] || BEDS.oakhaven).gain, ac.currentTime + 1.5); },
       banner() { note(392, .5, .05, 'sine', sfx); setTimeout(() => note(523, .8, .05, 'sine', sfx), 160); },
+      debug() {
+        const bed = BEDS[zoneKey] || BEDS.oakhaven;
+        return { started, context: ac ? ac.state : 'none', zone: zoneKey, bed: bed.name, beds: Object.keys(BEDS).length, battle: battleOn, musicOn, muted };
+      },
     };
     return api;
   })();
@@ -793,7 +945,7 @@ RES.ENGINE = (function () {
   return {
     init, resize, update, render, setZone, shake, screenFlash, hurtFlash, cameraTo, setCinematic,
     addParticle, burst, dust, spark, floatText, slash, shockwave, noteFx,
-    setQuality, setRenderScale, get ctx() { return ctx; }, get cam() { return cam; },
+    setQuality, setRenderScale, setAutoScale, setReducedMotion, tickPerformance, get ctx() { return ctx; }, get cam() { return cam; },
     get time() { return time; }, set time(v) { time = v; }, particles, floaters, zone, sunAmount,
     audio: Audio_, debugInfo, quality,
     get view() { return { w: vw, h: vh, scale, cssW, cssH, zoom: cam.zoom }; },

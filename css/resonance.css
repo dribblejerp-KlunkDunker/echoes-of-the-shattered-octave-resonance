@@ -377,6 +377,9 @@ body.cinema #cine .bar { height: 7.4vh; }
 .journal-entry .obj { font: 12px var(--font-body); color: var(--parch); padding-left: 14px; position: relative; }
 .journal-entry .obj::before { content: "◇"; position: absolute; left: 0; color: var(--gold); }
 .journal-entry.done { opacity: .5; }
+.journal-entry.recap { border-left-color: var(--voice); background: linear-gradient(90deg, rgba(142,230,210,.05), transparent); padding: 12px 0 12px 14px; }
+.journal-entry.recap h3 { color: var(--parch); }
+.journal-entry.recap .meta { color: var(--voice); }
 
 /* map */
 .map-wrap { display: grid; grid-template-columns: 1fr 250px; gap: 20px; height: 100%; }
@@ -390,6 +393,7 @@ body.cinema #cine .bar { height: 7.4vh; }
 .map-hint { margin-top: 12px; font: italic 11px var(--font-body); color: rgba(236,220,186,.4); }
 
 /* codex */
+.codex-progress { margin: 0 0 16px; font: 12px/1.5 var(--font-body); color: rgba(236,220,186,.64); }
 .codex-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 .codex-card { border: 1px solid rgba(224,168,78,.14); padding: 14px; background: linear-gradient(160deg, rgba(35,27,20,.6), rgba(12,9,7,.6)); }
 .codex-card h3 { font: 600 14px var(--font-display); color: var(--gold-2); margin: 0 0 6px; }
@@ -501,4 +505,28 @@ body.touch #pause-hint { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+
+/* Night One: player text scale, focus visibility, and touch target floor. */
+:root { --text-scale: 1; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+#dlg-text { font-size: calc(clamp(14px,1.1vw,17px) * var(--text-scale)); }
+.choice { font-size: calc(14px * var(--text-scale)); min-height: 44px; }
+.journal-entry p { font-size: calc(13px * var(--text-scale)); }
+.journal-entry .obj { font-size: calc(12px * var(--text-scale)); }
+.ending-text { font-size: calc(16px * var(--text-scale)); }
+button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, [role="button"]:focus-visible {
+  outline: 2px solid var(--gold-2); outline-offset: 3px;
+}
+#gl:focus-visible { outline: 2px solid var(--gold-2); outline-offset: -3px; }
+.reduce-motion *, .reduce-motion *::before, .reduce-motion *::after {
+  animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important;
+}
+@media (pointer: coarse) {
+  .choice, .bt-btn, .bt-row, .menu-rail button, #menu-close, .dlg-close, .slot, .tb { min-height: 44px; }
+}
+@media (max-width: 640px) {
+  .ending-text { font-size: calc(14px * var(--text-scale)); }
+  .menu-rail button { min-height: 44px; }
+  .bt-btn { min-height: 44px; }
 }

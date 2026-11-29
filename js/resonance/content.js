@@ -114,6 +114,7 @@ RES.CONTENT = (function () {
     maul: { name: 'Steam-Maul', kind: 'weapon', icon: 'maul', value: 100, dmg: 34, speed: .7, reach: 80, desc: 'Cinderhold iron with a pressure seam. It vents when it is about to swing.' },
     mace: { name: 'Bell-Bronze Mace', kind: 'weapon', icon: 'mace', value: 40, dmg: 26, speed: .82, reach: 66, desc: 'Cast from a melted bell. It rings against the Cacophony.' },
     spear: { name: 'Tuning-Fork Spear', kind: 'weapon', icon: 'spear', value: 42, dmg: 19, speed: .88, reach: 96, desc: 'A two-tined fork on an ash shaft. It keeps the hounds at arm\'s length.' },
+    pistol: { name: 'Boarding Pistol', kind: 'weapon', icon: 'shot', value: 30, dmg: 15, speed: 1.05, reach: 62, desc: 'Rust Coast work: a short barrel, a brass guard, and three glass pellets to a load. It carries like a sword and answers like a bell.' },
     glassblade: { name: 'Glass-Edge Longsword', kind: 'weapon', icon: 'sword', value: 90, dmg: 28, speed: .96, reach: 78, glass: true, desc: 'A longsword with a seam of raw glass brazed to the edge. It drinks what it breaks.' },
     // armour
     hood: { name: 'Hush-Cloth Hood', kind: 'armor', icon: 'hood', value: 16, slot: 'head', def: 3, desc: 'Packed-wool from the Hedge-weavers. Your own breathing goes soft inside it.' },
@@ -137,6 +138,12 @@ RES.CONTENT = (function () {
     boots: { name: "Davin's Boots", kind: 'quest', icon: 'boot', desc: 'A dead boy\'s boots, worn at the heel. Rooke asked that they go to his mother.' },
     core: { name: 'Cracked Lilac Core', kind: 'quest', icon: 'crystal', desc: 'A Legionnaire\'s glass core, cracked. It said a name three times before it stopped.' },
     sap_list: { name: "Rooke's List", kind: 'quest', icon: 'scroll', desc: 'Names, addresses, and the dates the Grafters chalked the doors. It is the Inquisitor\'s list, and it is also Rooke\'s.' },
+    reed_split: { name: 'Split First Reed', kind: 'quest', icon: 'reed', desc: "Joram Pellow's First Reed, split down the slot by the frost. A cane keeps the cut it was given, and the cut was made for one pitch." },
+    fleece: { name: 'Bundle of Carded Wool', kind: 'quest', icon: 'wool', value: 4, desc: 'Grey fleece from the Carders\' mill. Wound round a blade, it deadens a ringing strike a few times over.' },
+    bough_log: { name: 'Iron-bough Log', kind: 'quest', icon: 'gear', desc: 'A length of iron-bough, heavy as a bell and nearly as willing to ring. Carry it; do not run with it.' },
+    liftsilk: { name: 'Bolt of Lift-Silk', kind: 'quest', icon: 'thread', desc: 'Weaverling silk, strong enough to hold lift-gas. Three bolts will patch the Kestrel\'s number-three tank.' },
+    valve: { name: 'Brass Relief Valve', kind: 'quest', icon: 'gear', desc: 'Stamped OK-CATALOGUE. Taken off the Office cutter that came down east of the Kestrel.' },
+    press741: { name: 'Office Hand-Press, 741', kind: 'quest', icon: 'gear', desc: 'Forty pounds of iron and brass, a felted die, a dial that reads in Hertz. Ninety seconds, three questions, eight seconds of 741.' },
   };
 
   // ---------------------------------------------------------------- recipes
@@ -190,15 +197,26 @@ RES.CONTENT = (function () {
   // ---------------------------------------------------------------- quests
   const QUESTS = {
     mq: {
-      title: "The Cantor's Word", kind: 'Chronicle',
+      title: 'The Rite', kind: 'Chronicle',
       stages: [
-        { obj: 'Speak with Lyra Ashgrove at her house on Cooper\'s Row.', journal: 'The Cantor of Oakhaven has sent for me. Her house is on the south side of the square, the one with the green door.' },
-        { obj: 'Ask Old Harrow to open the North Gate.', journal: 'Lyra says the Consortium has set a Rite for Hearthday and needs Kaelen Vance to break it. Harrow keeps the North Gate; he will open it on her word.' },
+        { obj: 'Speak with Lyra Ashgrove at her house on Cooper\'s Row.', journal: 'I came up the Greenroot road to Oakhaven on Nullday, autumn, 419 SR. The gate-warden will know where the Cantor lives.' },
+        { obj: 'Ask Old Harrow to open the North Gate.', journal: 'Lyra asked me to carry word to Kaelen Vance, who lives outside the Hedge. The Church\'s Rite falls on Hearthday, nine days out. I must go north through the gate; Harrow will open it on her word.' },
         { obj: 'Find Kaelen Vance beyond the Hedge.', journal: 'Kaelen lives outside the Hedge, north past the hound-beds. Smell the charcoal before you see him. Do not answer anything that sounds like him.' },
         { obj: 'Recover the reverse-phase coil from Depot Three in the Quarry.', journal: 'Kaelen says a reverse-phase coil seated in the bore\'s lock will snap the bit. The coil is in Depot Three of the Quarry, behind a Legionnaire. Tobiah Marsh keeps the honest copy of the charts.' },
         { obj: 'Bring the coil back to Kaelen.', journal: 'I have the coil. Kaelen will want to see it before Hearthday.' },
-        { obj: 'Enter the Root-vault and seat the coil at the Casing.', journal: 'Hearthday. The pass opens the shaft from the Quarry. Kaelen will be the hand at the wire. Seat the coil, then run.' },
-        { obj: 'Choose what the Reach will remember.', journal: 'The bore is silent. Lyra is alive. Kaelen is waiting. What happens next is mine to say.' },
+        { obj: 'Walk with the column to the headframe on Hearthday.', journal: 'Hearthday. They have brought Lyra out in white. The Church holds the Pure Note over Oakhaven, and I am walking with the column to the quarry. The coil is in Kaelen\'s toolbag; nobody searches the supervising engineer\'s toolbag.' },
+        { obj: 'Hold the casing while the coil turns the bit.', journal: 'The coil is seated and the lock has thrown. Steam Golems have come to the casing. I must hold the room until the bit snaps.' },
+        { obj: 'Spend Aldric\'s sixty seconds.', journal: 'The bit snaps and the reservoir is opened. The Root drinks, and screams, and begins to grow. Oakhaven is going under in an hour. I must get to the mooring mast before the oaks close over it.' },
+        { obj: 'Grab the line. Get the town aboard the Kestrel.', journal: 'The drum is turning and the hound is on the rope. Vane is counting to ten. Children first, four to a line.' },
+        { obj: 'Find the Veil scribe in Whisper-Grove.', journal: 'Part Three: The Forgetting. The Kestrel has put down over Whisper-Grove, the drowned capital of the Spectral Woods, where seventy-four thousand people forgot themselves in a few days in 416. Find the Veil scribe: she will be in the Sunken Court, north up the causeway, where the names are thickest.' },
+        { obj: 'Calm or destroy the Aegis Sentinel with Hymn 9.', journal: 'The Aegis Sentinel of the Cloister stood up out of its alcove: DEFEND THE SINGERS. It is iron and bell-bronze; blades do little. The hymn board behind the risers still reads HYMN 9.' },
+        { obj: 'Steal an Office hand-press from the Malting.', journal: 'The Malting, the Office\'s harvest-house on the Cloister road, north-east of the Cloister. Take a press tuned to 741.' },
+        { obj: 'Go down the Sunken Stair and face the Phantom Weaver.', journal: 'Under Whisper-Grove: the Whisper Catacombs. Five missing Hollows are cut out of their cocoons, and the Phantom Weaver waits in the loom chamber. Its shroud is woven out of Whisper-Grove\'s voices.' },
+        { obj: 'Reach the Kestrel in the Deep Woods.', journal: 'Part Four: Coda. The Kestrel came down in the Deep Woods of the Spectral Woods, by the Mausoleum of Chords, with her number-three lift-tank holed. The Office cutter that hunted us came down a mile to the east. Talk to Vane, and to Lyra, at the fire.' },
+        { obj: 'Patch the Kestrel\'s lift-tank.', journal: 'The Lift-Tank: three bolts of lift-silk from the weaverling nests, and the brass relief valve off the Office cutter. Tobiah can patch her for forty-mile hops.' },
+        { obj: 'Ring the Cantors\' tombs to open the choir.', journal: 'The four scribes\' tombs in the Mausoleum of Chords are rung from the highest note to the lowest. That opens the bronze choir door.' },
+        { obj: 'Hold the Wearer off Lyra while she sings the coda.', journal: 'Coda: in the clearing by the Mausoleum of Chords, inside the ring of lamps, Lyra will sing her father\'s office at full voice, eight bars in harmony with the thing that ate him, and the coda alone. Kaelen gets one strike, when it is inside the lamps and not before.' },
+        { obj: 'Meet the Synod\'s herald.', journal: 'Somebody is coming up the south road to the camp, on foot, alone, in white and gold. A Synod herald.' },
       ],
     },
     boots: {
@@ -228,6 +246,27 @@ RES.CONTENT = (function () {
       stages: [
         { obj: 'Decide what to do with Rooke\'s list of sap-marks.', journal: 'Rooke keeps a list of every door the Grafters chalked. The Inquisitor has asked for it. He has been slow to find it.' },
         { obj: 'The list is gone. Rooke will hear of it.', journal: 'I have done what I said I would. Rooke should know.' },
+      ],
+    },
+    reed: {
+      title: 'A Reed for Pellow', kind: 'Side',
+      stages: [
+        { obj: "Find Joram Pellow's note for Ada.", journal: "Ada Pellow, on Cooper's Row, has taken her husband's First Reed down. It split in the frost. Joram Pellow went into the ground in 418 with a stone on his tongue, and Ada can no longer hold his pitch. She wants it found, and a new reed cut. Old Tam, at the Flume crossing, kept the night watch with him. The engineer outside the gate can Listen to what a reed has kept." },
+        { obj: 'Take the reed back to Ada.', journal: 'Old Tam hummed Joram Pellow\'s note at the Flume crossing: one low note, a hair under the bridge-post reed, about two hundred and three. I should take it back to Ada.' },
+      ],
+    },
+    tomas: {
+      title: 'The Ringing Wood', kind: 'Side',
+      stages: [
+        { obj: "Fell Tomas's chalked iron-bough quietly.", journal: "Reeds-Miner Tomas is one load short for the Synod's quota day. The iron-bough he wants is chalked at the north-east end of the clearing, a stone's throw from where the hounds sleep, and it rings like a bell when struck. Wool from the mill on the blade, a gust of wind, or a thrown stone to draw the hounds off. Then carry the log to his wagon, and do not run. If a stroke rings and a hound comes up to the tree, Tomas will call the felling off until tomorrow." },
+        { obj: 'Carry the iron-bough log to Tomas\'s wagon.', journal: "The iron-bough is down. The log lies at the foot of the stump, and it has to be carried to Tomas's wagon without running, or it will knock against everything I own." },
+      ],
+    },
+    bees: {
+      title: 'Telling the Bees', kind: 'Side',
+      stages: [
+        { obj: 'Murmur the news to Bettany\'s three skeps.', journal: "Bettany's bees have stopped coming home. In the Reach you tell the bees every birth and death, and nobody has told them anything since the Hedge went up. I am to murmur the news close to three skeps: behind Bettany's house (a birth), in the Governor's orchard (the dead), by the Chapel (the stranger, which is me)." },
+        { obj: 'Tell Bettany that the bees are home.', journal: 'All three skeps have had their news. Bettany will want to hear it.' },
       ],
     },
   };
@@ -284,6 +323,12 @@ RES.CONTENT = (function () {
       look: { skin: '#b28d6c', hair: '#a8a194', hairStyle: 'long', coat: '#4a4235', shawl: '#5b5443', rooted: true, tall: .9, female: true },
       barks: ['Mind the roots on the floor. They are mine.', 'I am a tree with a tongue.', 'I heard my son sing my harvest song.'],
     },
+    ada: {
+      name: 'Ada Pellow', short: 'Ada', role: "Widow of Cooper's Row", portrait: 'townswoman',
+      zone: 'oakhaven', pos: [1130, 1938], yaw: -1, tree: 'ada', wander: 0,
+      look: { skin: '#c9a07a', hair: '#cfc6b4', hairStyle: 'bun', coat: '#4a3a2c', shawl: '#6e5a46', apron: '#c9bda4', tall: .92, female: true },
+      barks: ['Good day to you. Softly.', 'Does it ring? True enough, I suppose.', 'I have buried a husband and I have hung his reed twice.'],
+    },
     pim: {
       name: 'Pim Carder', short: 'Pim', role: 'Mill-hand', portrait: 'pim',
       zone: 'oakhaven', pos: [2150, 1170], yaw: -1, tree: 'pim', wander: 1,
@@ -309,11 +354,35 @@ RES.CONTENT = (function () {
       look: { skin: '#c4b3a2', hair: '#1f1d1e', hairStyle: 'long', coat: '#2b2a2f', trim: '#9b9686', cloak: '#232328', accent: '#c0a6ff', tall: 1.0, female: true },
       barks: ['Names are the only things the Office cannot copy true.', 'A Hollow is a name with nowhere to go.', 'You are carrying more than you think.'],
     },
+    tam: {
+      name: 'Old Tam', short: 'Tam', role: 'Flume-crossing watchman', portrait: 'townsman',
+      zone: 'reach', pos: [2520, 1960], yaw: 1, tree: 'tam', wander: 0,
+      look: { skin: '#b08a66', hair: '#c8c1b2', hairStyle: 'short', beard: true, coat: '#4a4436', trim: '#8a7a5a', tall: .96 },
+      barks: ['Hm? Joram? Ask me after.', 'Two winters on the bridge, the two of us.', 'He hummed. One note, low.'],
+    },
+    tomas: {
+      name: 'Reeds-Miner Tomas', short: 'Tomas', role: 'Timber-cutter', portrait: 'townsman',
+      zone: 'reach', pos: [2010, 2440], yaw: -1, tree: 'tomas', wander: 0,
+      look: { skin: '#b08560', hair: '#5a4a38', hairStyle: 'short', beard: true, coat: '#4b4133', trim: '#85724f', apron: '#5d5342', glove: true, tall: 1.02 },
+      barks: ['The wagons do not creak any more. They hum.', 'Quiet, mind. The bough rings like a bell.', 'Carry it. Do not run with it.'],
+    },
     tobiah: {
       name: 'Tobiah Marsh', short: 'Tobiah', role: 'Junior Engineer', portrait: 'tobiah',
       zone: 'depot', pos: [460, 720], yaw: 1, tree: 'tobiah', wander: 0,
       look: { skin: '#b98d67', hair: '#4a3a2a', hairStyle: 'short', coat: '#48544f', trim: '#8c8f7f', apron: '#5d5342', tall: .97 },
       barks: ['Night shift. Keep it under the pumps.', 'The Legionnaire in Depot Three walks when it hears boots.', 'I signed on to drill, not to whatever Stage Nine is.'],
+    },
+    sablewg: {
+      name: 'Sable', short: 'Sable', role: 'Archivist of the Veil', portrait: 'sable',
+      zone: 'grove', pos: [1180, 1580], yaw: 1, tree: 'sablewg', wander: 0,
+      look: { skin: '#c4b3a2', hair: '#1f1d1e', hairStyle: 'long', coat: '#2b2a2f', trim: '#9b9686', cloak: '#232328', accent: '#c0a6ff', tall: 1.0, female: true },
+      barks: ['A Hollow is a name with nowhere to go.', 'I am a list, not a cure.', 'The water remembers. That is the trouble with it.'],
+    },
+    vanedw: {
+      name: 'Captain Vane', short: 'Vane', role: 'The Drift-Kestrel', portrait: 'vane',
+      zone: 'deepwoods', pos: [1180, 1800], yaw: 1, tree: 'vanedw', wander: 0,
+      look: { skin: '#a97b58', hair: '#2f2a26', hairStyle: 'short', beard: true, coat: '#3f5a63', trim: '#c8b083', cloak: '#7a3f2c', accent: '#d9a441', hat: true, tall: 1.02 },
+      barks: ['Children first, four to a line.', 'I did not cut the line this time.', 'She will lift. Do not tell her I said so.'],
     },
   };
 
@@ -335,7 +404,8 @@ RES.CONTENT = (function () {
   // ---- Lyra ---------------------------------------------------------------
   D.lyra = {
     start(g) {
-      if (g.flag('mq_stage') >= 6) return 'after';
+      if (g.flag('part3')) return 'gone';
+      if (g.flag('mq_stage') >= 6) return 'column';
       if (g.flag('mq_stage') >= 5) return 'hearthday';
       if (g.flag('mq_stage') >= 4) return 'coil_return';
       if (g.flag('mq_stage') >= 3) return 'coil_waiting';
@@ -443,12 +513,16 @@ RES.CONTENT = (function () {
         text: 'Then you will have to be very quick and very loud, and I will have to trust you.\n\nI have spent my whole life keeping my voice inside the Narrow. It would be a strange thing to spend it all at once.',
         choices: [{ t: 'I will come back for you.', to: null }],
       },
-      after: {
-        text: 'The bore is quiet. The lamps are still lit. Whatever we chose, the Reach will have to live in it.\n\nThank you for coming through the door.',
+      column: {
+        text: 'Hearthday. The Church holds the Pure Note over Oakhaven, and the town hums the Root note under it, too quietly to punish. They have walked me down in white, and the column has gone on to the quarry without me.\n\nGo after them. Kaelen is at the casing with the needle. Seat the coil, and I will sing the fifth.',
         choices: [
-          { t: 'What happens now?', to: 'epilogue' },
-          { t: 'Rest. I will keep watch.', to: null },
+          { t: 'What if I can save you instead?', to: 'save', tag: 'lore' },
+          { t: 'I will see you after.', to: null },
         ],
+      },
+      gone: {
+        text: 'The door is a trunk now. The green paint is somewhere under the bark, and the lane is under the oaks.\n\nYou are not hearing me. The Hedge has been practising.',
+        next: null,
       },
       epilogue: {
         text: 'Now we eat, and mend the roof, and teach the children the Narrow again. There is no grand ending to a town. There is only the next morning, and whether the bread rises.\n\nGo on. The light is good.',
@@ -521,7 +595,12 @@ RES.CONTENT = (function () {
           { t: 'Lyra needs you to break the Rite.', to: 'ask', tag: 'quest' },
           { t: 'What happened at the Dawning Spire?', to: 'spire', tag: 'lore' },
           { t: 'That arm.', to: 'arm', tag: 'lore' },
+          { t: 'Will you Listen to this reed?', to: 'reed', tag: 'quest', if: g => g.has('reed_split') && !g.flag('reed_note') },
         ],
+      },
+      reed: {
+        text: 'He takes the reed as if it might still be warm. The glass palm lies along the split, and the glass hums once, far down its length. "Cane keeps the cut it was given," he says. "Somebody tuned this against a man\'s breastbone and cut the slot to what they heard. The slot remembers." A long breath. "Two hundred and three, near enough. A man who hummed to himself. Not in a hurry." He gives it back. "Tell her it was in the cane all along." A pause. "It generally is."',
+        choices: [{ t: 'Tell her it was in the cane.', to: null, do: g => { g.flag('reed_note', 1); g.flag('reed_via', 2); g.stage('reed', 1); } }],
       },
       spire: {
         text: 'Revision Seven. My method, improved in an Arbiterium hand. Stage Nine is a four-hour hold at 174 with a collar and a wire.\n\nThey did it at the Spire with forty singers for three hundred days. On the last morning the Light heard its own note held for it, and it asked a question, and it let go. I was there. I failed to stabilize it. That is the lie I tell. The truth is that I heard the question and I did not answer.',
@@ -564,6 +643,7 @@ RES.CONTENT = (function () {
         text: 'Depot Three. The headframe, west. The Legionnaire walks when it hears boots.\n\nIf the coil is not there, come back and tell me, and we will think of something worse.',
         choices: [
           { t: 'Tell me about the Root.', to: 'root', tag: 'lore' },
+          { t: 'Will you Listen to this reed?', to: 'reed', tag: 'quest', if: g => g.has('reed_split') && !g.flag('reed_note') },
           { t: 'I am going.', to: null },
         ],
       },
@@ -574,33 +654,45 @@ RES.CONTENT = (function () {
       coil: {
         text: 'You got it out past the bell. Good. Keep the coil; it goes down in your bag, not mine. Nobody searches the supervising engineer\'s toolbag, they say, but the Factor watched me at Depot Three, and I would rather she had nothing to find.\n\nHere. The Consortium\'s pass. It opens the shaft from the quarry to the Root-vault.',
         choices: [
+          { t: 'Will you Listen to this reed?', to: 'reed', tag: 'quest', if: g => g.has('reed_split') && !g.flag('reed_note') },
           { t: 'I have the charts too.', to: 'charts', tag: 'lore', if: g => g.has('charts') },
           { t: 'What happens on Hearthday?', to: 'plan', tag: 'quest' },
         ],
       },
       charts: {
         text: 'Revision Seven, with the margin. <i>On failure of the hold, slippage is to be absorbed by the source.</i>\n\nYou understand what that means? She is not the steadying hand. She is the fuse. The Consortium has been very careful to call it a procedure.\n\nKeep them. If I keep them I will read them again, and I have read them enough.',
-        choices: [{ t: 'What happens on Hearthday?', to: 'plan', tag: 'quest' }],
+        choices: [
+          { t: 'Will you Listen to this reed?', to: 'reed', tag: 'quest', if: g => g.has('reed_split') && !g.flag('reed_note') },
+          { t: 'What happens on Hearthday?', to: 'plan', tag: 'quest' },
+        ],
       },
       plan: {
         text: 'On Hearthday, when the Church is holding its note, go down and seat it in the lock while they are all looking at Lyra. I will be the hand at the wire.\n\nShe will sing the falling fifth against the bore. If it holds, the bit snaps and the Rite has nothing to drink. If it does not — run. Do not come back for me.',
         choices: [
+          { t: 'Will you Listen to this reed?', to: 'reed', tag: 'quest', if: g => g.has('reed_split') && !g.flag('reed_note') },
           { t: 'I am not leaving either of you.', to: 'promise', tag: 'lore' },
           { t: 'I will be there.', to: 'done', tag: 'quest', do: g => { g.flag('coil_done', 1); g.stage('mq', 5); g.give('pass'); g.finishQuest('coil'); } },
         ],
       },
       promise: {
         text: 'That is a good promise to make in a warm room.\n\nMake it again at the casing, when the glass is loud, and I will believe you.',
-        choices: [{ t: 'I will be there.', to: 'done', tag: 'quest', do: g => { g.flag('coil_done', 1); g.stage('mq', 5); g.give('pass'); } }],
+        choices: [
+          { t: 'Will you Listen to this reed?', to: 'reed', tag: 'quest', if: g => g.has('reed_split') && !g.flag('reed_note') },
+          { t: 'I will be there.', to: 'done', tag: 'quest', do: g => { g.flag('coil_done', 1); g.stage('mq', 5); g.give('pass'); } },
+        ],
       },
       done: {
         text: 'Hearthday, then. The pass opens the shaft. I will be at the casing with the needle, and my hands will be shaking, and that is all right.\n\nSeat the coil. Then run.',
-        next: null,
+        choices: [
+          { t: 'Will you Listen to this reed?', to: 'reed', tag: 'quest', if: g => g.has('reed_split') && !g.flag('reed_note') },
+          { t: 'I will be there.', to: null },
+        ],
       },
       pass: {
         text: 'Hearthday. Go down by the shaft; the pass opens it. I will be at the casing.\n\nIf you hear Lyra singing, keep going. If you hear me, do not answer.',
         choices: [
           { t: 'What will you do with the wire?', to: 'wire', tag: 'lore' },
+          { t: 'Will you Listen to this reed?', to: 'reed', tag: 'quest', if: g => g.has('reed_split') && !g.flag('reed_note') },
           { t: 'I will see you at the casing.', to: null },
         ],
       },
@@ -611,6 +703,7 @@ RES.CONTENT = (function () {
       after: {
         text: 'The bore is quiet. You did that.\n\nI do not know what to do with a morning that has no wire in it. I suppose I will learn, the way anyone learns a new instrument.',
         choices: [
+          { t: 'Will you Listen to this reed?', to: 'reed', tag: 'quest', if: g => g.has('reed_split') && !g.flag('reed_note') },
           { t: 'Lyra is asking for you.', to: 'lyra_after' },
           { t: 'Rest. I will keep watch.', to: null },
         ],
@@ -810,17 +903,210 @@ RES.CONTENT = (function () {
     },
   };
 
-  // ---- Bettany ------------------------------------------------------------
-  D.bettany = {
-    start(g) { return 'first'; },
+  // ---- Ada ----------------------------------------------------------------
+  D.ada = {
+    start(g) {
+      if (g.flag('reed_done')) return 'done';
+      if (g.flag('reed_note')) return 'ready';
+      if (g.flag('reed_taken')) return 'waiting';
+      return 'first';
+    },
     nodes: {
       first: {
-        text: 'Softly, love. What ails? I have tonic, I have honey for the throat, and I have shot, which I do not approve of and sell anyway.\n\nTonic\'s five. Honey\'s four. Shot\'s three the three. Keep your voice down while you count.',
+        text: 'Does it ring? No, never mind; I only say it from habit. Look up. That is Joram\'s reed. His mother hung it over his cradle and I carried it to this door the day we married. It split in the frost three nights ago, down the slot, and now it hangs with its mouth open as if it had something to tell me.\n\nI held his pitch the night he died, in my head, because there is nowhere else to hold it now. I put the stone on his tongue when he let go. Since then I have hummed it every evening to keep it. Tonight it came out mine.',
         choices: [
+          { t: 'Tell me about Joram.', to: 'joram', tag: 'lore' },
+          { t: 'I will find his note.', to: 'accept', tag: 'quest', do: g => { g.flag('reed_taken', 1); g.give('reed_split', 1); g.startQuest('reed', 0); } },
+          { t: 'I am sorry. I cannot help.', to: 'declined' },
+        ],
+      },
+      joram: {
+        text: 'Joram went in 418. The family holds the note until the body lets go, and in the old days it was sung out after. It cannot be now. The Hedge eats a note before it is halfway to the door.\n\nHe hummed. Never a tune. One note, when he was thinking, or the bread was proving, or he had been told something he did not like.',
+        choices: [
+          { t: 'I will find his note.', to: 'accept', tag: 'quest', do: g => { g.flag('reed_taken', 1); g.give('reed_split', 1); g.startQuest('reed', 0); } },
+          { t: 'I am sorry. I cannot help.', to: 'declined' },
+        ],
+      },
+      accept: {
+        text: 'She reaches up with a hooked stick and brings the reed down, and puts it in your hands as if it might spill. "Joram hummed. Never a tune. One note, when he was thinking, or the bread was proving, or he had been told something he did not like. Old Tam kept the night watch with him two winters; Tam will have it. Or the engineer outside the gate, with the arm. They say the glass hears what a thing has kept. I would not know how to ask him."\n\nShe wipes her hand down her apron. "When you have the note, come back. I will not hang a reed that is not his."',
+        choices: [
+          { t: 'Where do I look?', to: 'where', tag: 'quest' },
+          { t: 'I will go.', to: null },
+        ],
+      },
+      where: {
+        text: 'Old Tam at the Flume crossing kept the night watch with Joram. Or Kaelen, the engineer past the north gate, if you can bear him. Either will do. Tam will hum it for you; Kaelen can Listen to what the reed has kept.',
+        next: null,
+      },
+      waiting: {
+        text: 'Have you his note? No. Tam at the Flume crossing kept the watch with him. Or the engineer past the north gate, if you can bear him. Either will do.',
+        choices: [
+          { t: 'I will go.', to: null },
+          { t: 'Tell me about Joram.', to: 'joram', tag: 'lore' },
+        ],
+      },
+      ready: {
+        text: 'You have it. It is in the way you hold your mouth. There is cane in the shed. Cut it, and tune it against your breastbone the way a Cantor does. I will watch, if you do not mind. I cannot do it; my breath is not what it was.',
+        choices: [
+          { t: 'Cut the cane and tune it to his note.', to: 'cut', tag: 'quest', do: g => { g.take('reed_split', 1); g.give('sovereigns', 8); g.give('honey', 1); g.flag('reed_done', 1); g.stage('reed', 1); g.finishQuest('reed'); g.unlock('ada'); } },
+          { t: 'Not yet.', to: 'notyet' },
+        ],
+      },
+      notyet: {
+        text: 'Take your time. He never hurried either.',
+        next: null,
+      },
+      cut: {
+        text: (g) => {
+          const who = g.flag('reed_via') === 2 ? '"In the cane the whole time, the engineer said," she says. "Well. I held it too hard, then."' : '"Tam had it right," she says. "Tam would."';
+          return "The cane is green and a hand long. You hold it against your breastbone and hum until the cane hums back, then cut the slot. You blow across it and nothing comes. Of course nothing comes; it is the Hedge. But Ada's hand has closed on your wrist. \"That is him,\" she says. \"In the bone. You need not have heard it. That is him.\"\n\nShe hangs it herself, on the old nail, with the hooked stick, and it turns once and hangs level. " + who + " Then, more quietly: \"It was a comfort to have it wrong. A wrong reed can be mended. This one is right, and that is the end of him, isn't it.\"\n\nShe presses eight sovereigns and a jar of honey on you and goes in. The door is barred from inside before you have turned, and from behind it, very low, someone begins to hum.";
+        },
+        next: null,
+      },
+      done: {
+        text: 'A new reed on the old nail. It hangs level. It does not sound; nothing does in here. Ada sits under it of an evening, and the lane has stopped crossing the street.',
+        choices: [{ t: 'Rest easy, Ada.', to: null }],
+      },
+      declined: {
+        text: 'No. Nobody can, I suppose. Thank you for standing there.',
+        next: null,
+      },
+    },
+  };
+
+  // ---- Tam ----------------------------------------------------------------
+  D.tam = {
+    start(g) {
+      if (g.flag('reed_done')) return 'after';
+      if (g.flag('reed_note')) return 'again';
+      if (g.flag('reed_taken')) return 'ask';
+      return 'first';
+    },
+    nodes: {
+      first: {
+        text: 'Hm? Joram? Ask me after. I have a question of my own sitting on me.',
+        choices: [{ t: 'I will leave you to it.', to: null }],
+      },
+      ask: {
+        text: 'Joram. Hm. Two winters on the bridge, the two of us, and he never said ten words. He hummed. One note, low, like a man testing a plank. He came in a hair under the bridge-post reed when the wind was right, and the post sang back at him, and he nodded at it. Here.',
+        choices: [
+          { t: 'Will you hum it for me?', to: 'hum', tag: 'quest', do: g => { g.flag('reed_note', 1); g.flag('reed_via', 1); g.stage('reed', 1); } },
+          { t: 'Not yet.', to: null },
+        ],
+      },
+      hum: {
+        text: 'Tam hums it, low. You feel it in your breastbone before you hear it: a flat, patient note, about two hundred and three.',
+        next: null,
+      },
+      again: {
+        text: 'Again, then. Here.',
+        next: null,
+      },
+      after: {
+        text: 'Ada has her reed, then. Good. A wrong reed can be mended; a right one is the end of a thing. She will sit under it, and the lane will leave her alone.',
+        next: null,
+      },
+    },
+  };
+
+  // ---- Tomas --------------------------------------------------------------
+  D.tomas = {
+    start(g) {
+      if (g.flag('tomas_done')) return 'after';
+      if (g.flag('tomas_felled')) return 'deliver';
+      if (g.flag('tomas_taken')) return 'waiting';
+      if (g.flag('tomas_closed')) return 'closed';
+      return 'first';
+    },
+    nodes: {
+      first: {
+        text: 'Does it ring? Good. Keep it that way. I need someone who can be quiet, and I am not built for it.\n\nHe holds up the glove. Three fingers to a saw, and the fourth grew back wrong. Everybody looks. Quota day is close and I am one load short. There is an iron-bough at the north-east end of the clearing, a stone\'s throw from where the hounds sleep. It rings like a bell the moment you strike it, and a hound comes to a ring like a dog to its name. The Hedge eats noise in town. Out here nothing eats anything.',
+        choices: [
+          { t: 'Tell me how to fell it quietly.', to: 'accept', tag: 'quest', do: g => { g.flag('tomas_taken', 1); g.startQuest('tomas', 0); } },
+          { t: 'That is not my trade.', to: 'declined' },
+        ],
+      },
+      accept: {
+        text: 'Three ways, and none of them sure. Wool: take a fistful of carded fleece from the mill and bind the blade, and the bough only knocks. Nell is not carding; she will not miss it. Wind: when a gust is up the wood has something else to ring over; you will hear the oaks lean. Stones: there is a scree at the foot of the stump; throw one out past the hound-bed and let the dogs argue with it.\n\nStrike, wait, let the ringing die, strike again. But if a stroke rings and a hound comes up to the tree, I will call it off with two notes, and you will leave the wood a day to forget the hour. Then carry the log to my wagon. Carry it; do not run it. It knocks on everything.',
+        next: null,
+      },
+      waiting: {
+        text: (g) => {
+          if (g.flag('tomas_called_off')) return 'Not today. The bough rang and a hound came up to it, and I called the dog off with two notes. Leave the wood a day to forget the hour, then come back and we will be quieter.';
+          return 'Not yet. The bough is at the north-east end of the clearing, past the hound-bed, chalked. Quiet, mind. Wool on the blade, a gust when the oaks lean, or a stone out past the hound-bed to draw the dogs off.';
+        },
+        choices: [
+          { t: 'I have the log.', to: 'deliver', if: g => g.has('bough_log') },
+          { t: 'I will see it done.', to: null },
+        ],
+      },
+      deliver: {
+        text: 'It is down. I felt it in the cart-boards before I heard anything. Fetch the log; it lies at the foot of the stump. Carry it, do not run it.',
+        choices: [
+          { t: 'Hand him the log.', to: 'paid', tag: 'quest', if: g => g.has('bough_log'), do: g => { g.take('bough_log', 1); g.flag('tomas_done', 1); g.gold(18); g.stage('tomas', 1); g.finishQuest('tomas'); g.unlock('tomas'); } },
+          { t: 'I will bring it.', to: null },
+        ],
+      },
+      paid: {
+        text: 'He takes the log in the crook of the bad hand and sets it on the wagon without a sound. The wagon hums. "That is the quota. It goes to shore the headframe, because the Consortium likes timber that rings; they can hear the bore from the road. I know what it holds up."\n\nHe counts eighteen sovereigns out of a sock, and the sock hums too. "I need the quota or the Synod takes the wagon and the mare. You may think what you like of me. I have been thinking it since Firstfruit."',
+        next: null,
+      },
+      declined: {
+        text: 'No. Nobody\'s trade. Come back if the quota frightens you more than the hounds do.',
+        next: null,
+      },
+      after: {
+        text: 'The wagon went out with the bough wrapped in sacking. The hounds on the north road never stirred.\n\nI stood a round for the mare. Not for you. For the mare.',
+        next: null,
+      },
+      closed: {
+        text: 'Oakhaven is gone under the oaks. The wagon went down the road, and the iron-bough, felled or standing, is somebody else\'s quota now.',
+        next: null,
+      },
+    },
+  };
+
+  // ---- Bettany ------------------------------------------------------------
+  D.bettany = {
+    start(g) {
+      if (g.flag('bees_done')) return 'after';
+      if (g.flag('bees_taken')) return ((g.flag('bees_told') || 0) === 7) ? 'beesTurnin' : 'beesWaiting';
+      return 'first';
+    },
+    nodes: {
+      first: {
+        text: 'Softly, love, and come round where the cloth hides my mouth. My bees have stopped coming home. Three skeps, my mother\'s and hers before, and they go out to the orchard and the chapel lime and they do not come back to the straw. They hang in the Hedge-wool in clumps, like a bruise. Nobody has told them anything since the Hedge went up. You tell the bees, in the Reach, every birth and every death, or they go.\n\nAnd you cannot tell a bee out loud in a town that eats its sounds. It wants a murmur, close, at the straw. I have a bad knee and forty-one lullabies in me and nothing left over. Will you tell them for me?',
+        choices: [
+          { t: 'Tell me what to say.', to: 'beesAccept', tag: 'quest', do: g => { g.flag('bees_taken', 1); g.startQuest('bees', 0); } },
           { t: 'Show me what you have.', to: 'shop', tag: 'shop' },
           { t: 'Tell me about the town.', to: 'town', tag: 'lore' },
           { t: 'What do you know of the Rite?', to: 'rite', tag: 'lore' },
         ],
+      },
+      beesAccept: {
+        text: 'Three skeps, three tellings. The one behind my house wants the birth: a girl to the Madders on Nullday, with her grandmother\'s hands. The one in the Governor\'s orchard wants the dead, in order of the years: Essa, the year the old king went into the glass, and Joram Pellow in 418. The one by the Chapel wants the stranger, and you know who that is.\n\nStand close, keep your voice in your chest, and murmur it. N, if your hands know it. Or press E at the straw. Stand still while you do it: bees mind a hurry more than a shout, and they mind a shout worse than hounds do.',
+        next: null,
+      },
+      beesWaiting: {
+        text: 'Behind my house, in the Governor\'s orchard, by the Chapel. Close, and low. I can hear which of them have had it; they go quiet in a different way.',
+        choices: [
+          { t: 'Show me what you have.', to: 'shop', tag: 'shop' },
+          { t: 'I will finish it.', to: null },
+        ],
+      },
+      beesTurnin: {
+        text: 'She does not say anything for a moment. Then she lifts a hand to her ear. "They are home. I can hear them from here, under the market. I would know that kettle-sound anywhere."\n\nShe puts two jars of honey into your hands and six sovereigns on top. "Now it hums, and a hum is a sound, and a sound brings hounds. I shall be buying fleece for the skeps till the leaf falls. There is your invoice, love. I did not ask for it either."',
+        choices: [
+          { t: 'Take the honey and the six.', to: 'beesPaid', tag: 'quest', do: g => { g.flag('bees_done', 1); g.flag('bees_told', 7); g.give('honey', 2); g.gold(6); g.stage('bees', 1); g.finishQuest('bees'); g.unlock('bees'); } },
+        ],
+      },
+      beesPaid: {
+        text: 'The skeps hum behind the house, low and even, the way a kettle thinks about boiling. Bettany goes back to her stall and does not look at the Hedge.',
+        next: null,
+      },
+      after: {
+        text: 'They are home. All three. You can hear them from the square if the wind is right, and the hounds cannot hear it, which is the only reason I allow it.',
+        choices: [{ t: 'Show me what you have.', to: 'shop', tag: 'shop' }, { t: 'Good.', to: null }],
       },
       shop: {
         text: 'There. Take what you need, and if you are going past the Hedge, take a whistle. The Hush does not knock.',
@@ -988,8 +1274,8 @@ RES.CONTENT = (function () {
       heard: {
         text: '...Annet Sowerby. Six years old. She asked the Carder boy his name through the side of a crate.\n\nI know. I\'ve known since the first run. One thousand three hundred and forty-two, if anyone\'s counting, and someone is. Right. Right. We are not delivering.',
         choices: [
-          { t: 'Then help me. Tell the Cantor.', to: 'plan', tag: 'quest', do: g => { g.flag('vane_told', 1); g.stage('crates', 3); g.finishQuest('crates'); g.unlock('kestrel'); g.affinity('hetty', 1); g.gold(30); } },
-          { t: 'Get the ship ready.', to: 'plan', tag: 'quest', do: g => { g.flag('vane_told', 1); g.stage('crates', 3); g.finishQuest('crates'); g.unlock('kestrel'); g.affinity('hetty', 1); g.gold(30); } },
+          { t: 'Then help me. Tell the Cantor.', to: 'plan', tag: 'quest', do: g => { g.flag('vane_told', 1); g.stage('crates', 2); g.finishQuest('crates'); g.unlock('kestrel'); g.affinity('hetty', 1); g.gold(30); } },
+          { t: 'Get the ship ready.', to: 'plan', tag: 'quest', do: g => { g.flag('vane_told', 1); g.stage('crates', 2); g.finishQuest('crates'); g.unlock('kestrel'); g.affinity('hetty', 1); g.gold(30); } },
         ],
       },
       plan: {
@@ -1124,6 +1410,185 @@ RES.CONTENT = (function () {
     },
   };
 
+  // ---- Sable in Whisper-Grove ---------------------------------------------
+  D.sablewg = {
+    start(g) {
+      if (g.flag('mq_stage') >= 13) return 'after';
+      if (g.flag('mq_stage') >= 12) return 'weaver';
+      if (g.flag('mq_stage') >= 11) return 'press';
+      if (g.flag('mq_stage') >= 10) return 'aegis';
+      return 'first';
+    },
+    nodes: {
+      first: {
+        text: 'A Veil scribe sits at the fountain in the Sunken Court, reading names out of a floating book to the Hollows. She does not look up when you come.\n\n"You are the one who came out of Oakhaven. I read the smoke from here. I am Sable. I am a list, not a cure. The Office has a harvest-house on the Cloister road, and a press in it tuned to seven forty-one. We need one. Before that, the Cloister: something in it guards the risers, and it has been guarding them since the singers died."',
+        choices: [
+          { t: 'What is in the Cloister?', to: 'cloister', tag: 'lore' },
+          { t: 'I will get your press.', to: 'accept', tag: 'quest', do: g => { g.flag('part3_taken', 1); g.stage('mq', 10); g.unlock('grove'); } },
+        ],
+      },
+      cloister: {
+        text: 'The Aegis Sentinel. Iron and bell-bronze, and a stencil on its chest that says DEFEND THE SINGERS. It has been defending an empty room for three years. The hymn board behind the risers still reads HYMN 9. Sing it, and it may kneel. Fight it, and it will not.',
+        choices: [{ t: 'I will get the press.', to: 'accept', tag: 'quest', do: g => { g.flag('part3_taken', 1); g.stage('mq', 10); g.unlock('grove'); } }],
+      },
+      accept: {
+        text: 'The Cloister is north of the court, up the causeway. The Malting is north-east of it, past the Cloister road. Take a press; do not stop to read the forms.\n\nAnd traveler — the water here remembers names. If one of them sounds like yours, do not answer it.',
+        next: null,
+      },
+      aegis: {
+        text: 'The Aegis is still standing. Hymn 9 is on the board behind the risers. Sing it, or put it down. I do not care which; I care about the press.',
+        next: null,
+      },
+      press: {
+        text: 'You have the press. Good. Now the Catacombs, under the Sunken Stair. The Weaver has been taking Hollows out of the west quarter and sewing them into its shroud. Five are still alive in the threads. Cut them free, and end it.',
+        choices: [{ t: 'I will go down.', to: 'weaver', tag: 'quest', do: g => { g.stage('mq', 12); } }],
+      },
+      weaver: {
+        text: 'The stair is in the west quarter, in the drowned house on the far side of the court. Take a lamp. The Weaver speaks in voices you know; that is not a reason to answer.',
+        next: null,
+      },
+      after: {
+        text: 'The shroud is cut. The names are in the Ledger. The Kestrel is waiting at the south landing, and the Deep Woods are north.\n\nGo. I will read what you did into the book, and this time I will not rub it out.',
+        next: null,
+      },
+    },
+  };
+
+  // ---- Vane at the Deep Woods camp ----------------------------------------
+  D.vanedw = {
+    start(g) {
+      if (g.flag('mq_stage') >= 17) return 'herald';
+      if (g.flag('mq_stage') >= 16 && g.flag('choir_open')) return 'coda';
+      if (g.flag('tombs_rung') && !g.flag('choir_open')) return 'tombsPartial';
+      if (g.flag('mq_stage') >= 16) return 'tombs';
+      if (g.flag('mq_stage') >= 15) return 'tombs';
+      if (g.flag('tank_quest')) return 'tank';
+      return 'first';
+    },
+    nodes: {
+      first: {
+        text: 'The Kestrel came down in the Deep Woods with her number-three lift-tank holed. The Office cutter that hunted us came down a mile to the east.\n\nHere is the arithmetic. Tobiah can patch her for forty-mile hops if he has silk that holds gas, and the Spectral Woods are full of things that spin exactly that; there are nests in the south-west. He also needs a relief valve, and the nearest one is on the Office cutter. That will have a horn on it. Mind the horn.',
+        choices: [
+          { t: 'I will find the silk and the valve.', to: 'tank', tag: 'quest', do: g => { g.flag('tank_quest', 1); g.stage('mq', 14); } },
+          { t: 'What happened to the line?', to: 'line', tag: 'lore' },
+        ],
+      },
+      line: {
+        text: 'I held the axe for ten heartbeats in 414, and then I cut it. Forty-eight men lived. This time the grapnel came over the rail and I did not cut it. I am still deciding whether that was courage or arithmetic.\n\nDo not tell Mags I said anything sensible. She reads lips.',
+        choices: [{ t: 'I will find the silk and the valve.', to: 'tank', tag: 'quest', do: g => { g.flag('tank_quest', 1); g.stage('mq', 14); } }],
+      },
+      tank: {
+        text: 'Three bolts of lift-silk from the weaverling nests in the south-west, and the brass relief valve off the cutter in the east. Tobiah is at the fire with his tools and his patience.',
+        choices: [
+          { t: 'Give Tobiah the silk and valve.', to: 'patched', tag: 'quest', if: g => g.has('liftsilk', 3) && g.has('valve'), do: g => { g.take('liftsilk', 3); g.take('valve', 1); g.flag('tank_patched', 1); g.stage('mq', 15); } },
+          { t: 'Not yet.', to: null },
+        ],
+      },
+      patched: {
+        text: 'Tobiah works an hour without speaking, the silk going on in long careful laps like a bandage, then the valve, then a long low hiss that makes him close his eyes.\n\n"There," he says. "She\'ll lift. Don\'t tell her I said so; she gets ideas." Vane puts his hand flat on the hull, the way you would steady a horse.',
+        next: null,
+      },
+      tombs: {
+        text: 'Lyra has gone north to the Mausoleum of Chords. She means to sing her father\'s office at full voice and make the Wearer come to her. Kaelen has gone after her with the glass arm humming.\n\nRing the four scribes\' tombs high to low. That opens the choir. Then keep it off her.',
+        next: null,
+      },
+      tombsPartial: {
+        text: 'The Mausoleum is answering, but not yet open. Keep to the order cut on the lintel: highest tomb first, then the next, then the next, then the lowest. Four notes, high to low.',
+        next: null,
+      },
+      coda: {
+        text: 'She is inside the ring of lamps. Kaelen gets one strike, when it is inside the lamps and not before. If she loses the coda, sing it with her. If she loses her voice, sing it for her.',
+        next: null,
+      },
+      herald: {
+        text: 'Somebody is coming up the south road, on foot, alone, in white and gold. A Synod herald.\n\nI have put the kettle on. It seemed the thing to do.',
+        next: null,
+      },
+    },
+  };
+
+  // ---- the Rite, the Greening and the road after --------------------------
+  D.story = {
+    start() { return 'riteDoor'; },
+    nodes: {
+      riteDoor: {
+        text: 'The choir comes down Cooper\'s Row first, holding the Note, and the Flambeaux with their staves of glass-fire, and the Inquisitor with the censer; behind them the Governor in his chain and the Factor in her green lenses. Two sisters in grey bring Lyra out in a white wool shift with the seams turned, a gorget of thin gold at her throat, her hair combed, and two bell-helmed Legionnaires fall in at her shoulders.\n\nThis is the Rite. Oakhaven will not be the same after today.',
+        choices: [
+          { t: 'Walk with them.', to: 'cage' },
+          { t: 'Not yet.', to: null },
+        ],
+      },
+      cage: {
+        text: 'The cage drops four hundred feet, and the world changes twice on the way: cut stone, then clay, grey and sweating, then the chamber.\n\nA room made out of a root. It curves up and over you like the inside of a bell, grey-brown and ridged, and every ridge has veins in it, green-gold, glowing. The bore is a machine the size of a barn with its head buried in the wall of the Root, and where it goes in, the Root bleeds.\n\nLyra crosses the platform and puts her hand on a pump-man\'s wrist. She hums a thread of the Root note, breathed rather than sung. His lips stop. For about the length of a breath, he is there.',
+        next: 'needle',
+      },
+      needle: {
+        text: 'The case is opened on the platform: the brass collar, and the four tuning pegs, and the ivory spool of copper wire, and the long silver needle curved like a new moon.\n\nKaelen angles his shoulder so that the Inquisitor sees the collar and not the place beneath the jaw where his left hand is. The collar goes on to the second notch, one looser than it should be. The glass thumb catches a pinch of skin along the side of her throat, and the needle goes through it, and the copper wire after with a little jerk. Blood comes at once, a bright line on the white wool.\n\n"Speak, daughter."\n\n"I," says Lyra Ashgrove. "Am. Fortunate."',
+        next: 'hold',
+      },
+      hold: {
+        text: 'She sings one hundred and seventy-four, and the bore takes it, and the room goes quiet in the way a room goes quiet when a huge thing stops working.\n\nThen the note begins to slip. Kaelen\'s hand is on the wire. The Factor\'s lenses are on the plate. Somewhere above, the town is humming the Root note under the Pure Note, too quietly to punish.\n\nLyra finds you across the platform and opens her mouth around the falling fifth.',
+        choices: [
+          { t: 'Sing it down with her.', to: 'golems', do: g => { g.flag('sang_fifth', 1); } },
+          { t: 'Keep your voice. Watch the stairs.', to: 'golems' },
+        ],
+      },
+      golems: {
+        text: 'The coil turns the bit a quarter-tone wrong. The lock throws.\n\nFour Steam Golems come down the casing stairs at once, and the Factor\'s voice comes over the speaking-tube: "The Consortium kept four at the casing. Hold the room."\n\nKaelen puts his shoulder against the bore and his glass arm through the first one\'s chest. Two are stopped by the word <i>Enough</i>. The other two are yours.',
+        choices: [{ t: 'Hold the casing.', to: null, tag: 'quest', do: g => { g.startGolems(); } }],
+      },
+      pumps: {
+        text: 'The bit snaps. You hear it go, a sound like a bell dropped down a well.\n\nThen, from a speaking-tube on the wall, the Governor\'s voice, small and tinny from four hundred feet above: "Sixty seconds on the reservoir gates. Anyone below, get to the cage." And then, not raised, because it has not risen in years: "Get to the cage. I\'m counting. Forty-one. Forty."\n\nTwelve men on the pumps. The cage holds eight. Four go up with Tobiah and the sisters. Eight are left.',
+        choices: [
+          { t: 'Spend the sixty seconds on the names.', to: 'greening', tag: 'quest', do: g => { g.flag('aldric_names', 1); g.xp(80); } },
+          { t: 'Get to the cage.', to: 'greening', tag: 'quest' },
+        ],
+      },
+      greening: {
+        text: 'The reservoir dumps forty thousand gallons into an open wound. The Root drinks it. And screams. And cracks. And begins to grow.\n\nLeaves are coming up the shaft behind you. The oaks in the town above are doubling and ringing. Oakhaven is going under in an hour. The Drift-Kestrel is at the mooring mast, and she takes children first, four to a line.',
+        next: 'grabline',
+      },
+      grabline: {
+        text: 'The drum is turning when you reach the mast. Mags has the winch; Vane is counting the town onto the deck. The hound is on the rope, and the line snags in a crown of new oak, and for a moment the whole ship leans.\n\n"Grab the line!" Vane shouts. "Children first! Four to a line!"\n\nYou get your hands on it. The count goes on.',
+        choices: [
+          { t: 'Hold the line.', to: null, tag: 'quest', do: g => { g.startPart3(); } },
+        ],
+      },
+      malting: {
+        text: 'The Malting smells of wet paper and hot iron. A hand-press stands in the Tuning Room, tuned to seven forty-one, with a felted die and a dial that reads in Hertz.\n\nYou take it. On the shelf under it, a grey Arbiterium folder is dated eight months before the Fracture: <i>The object of Stage 9 is not the Root.</i>',
+        choices: [{ t: 'Take the press and the folder.', to: null, tag: 'quest', do: g => { g.stage('mq', 12); g.flag('press_taken', 1); g.unlock('catalogue'); } }],
+      },
+      catacombs: {
+        text: 'The Sunken Stair goes down into the Whisper Catacombs. Five Hollows hang in the Weaver\'s threads, still moving. The loom chamber is deeper, and the shroud on it is woven out of Whisper-Grove\'s voices.\n\nThe Weaver speaks in voices you know. That is not a reason to answer.',
+        choices: [{ t: 'Cut them free.', to: null, tag: 'quest', do: g => { g.startWeaver(); } }],
+      },
+      aegisAfter: {
+        text: 'The Aegis kneels by the empty risers and chimes the alto line, or it stops and the alcove is only an alcove. Either way the Cloister is quiet.\n\nNow the Malting, the Office\'s harvest-house on the Cloister road, north-east of the Cloister. Take a press tuned to seven forty-one. Do not stop to read the forms.',
+        next: null,
+      },
+      afterWeaver: {
+        text: 'The shroud comes off the loom. Five Hollows walk back up the Sunken Stair on their own, and the voices of Whisper-Grove go up with them.\n\nThe Kestrel is at the south landing. The Deep Woods are north, and the Office cutter is already in the air behind you.',
+        choices: [{ t: 'Get to the Kestrel.', to: null, tag: 'quest', do: g => { g.startPart4(); } }],
+      },
+      part3Arrival: {
+        text: 'The story so far: Lyra asked you to break the Rite; Kaelen\'s coil snapped the bit; Oakhaven went under and the Kestrel took the town aboard; the Aegis guarded an empty choir; and the Office still has a press tuned to seven forty-one.\n\nThe Kestrel puts down over Whisper-Grove, the drowned capital of the Spectral Woods, where seventy-four thousand people forgot themselves in a few days in 416. The water is shallow and full of lilac marble. The statues are not quite drowned.\n\nVane stays at the winch with Mags and Tobiah, counting the living aboard. Kaelen comes down the ramp behind you, glass arm hooded. Lyra stays at the rail, listening north.\n\nSable is in the Sunken Court, north up the causeway, where the names are thickest. The Cloister of the Lost Choir is north of that, and the Office\'s Malting is beyond it.',
+        next: null,
+      },
+      part4Arrival: {
+        text: 'The story so far: the Rite is broken; the Kestrel is carrying Oakhaven; the Aegis is quiet; the Weaver\'s shroud is cut; and the names of Whisper-Grove are going home in Sable\'s ledger.\n\nThe Kestrel comes down through a hundred feet of silver willow and stops in the Deep Woods with her number-three lift-tank holed. The Office cutter goes down a mile to the east.\n\nBy the fire: Vane, Tobiah, Mags with her arm in a sling, Kaelen, and Lyra, who is listening north with her whole body. Mags has the kettle on and is pretending not to count the blankets. Kaelen is already looking at the tank. Lyra is already listening.\n\nThe Mausoleum of Chords is north of the camp, ringing very faintly.',
+        next: null,
+      },
+      heraldFinal: {
+        text: 'The Wearer bursts inside the ring of lamps, and everything it ever ate comes out at once, ending with Tobin Ashgrove, getting louder. The echoes go out over the Deep Woods one by one. Then the Mausoleum of Chords is only a building again.\n\nIn the morning somebody comes up the south road on foot, alone, in white and gold: a Synod herald with a writ of grace and a ledger of names.',
+        choices: [{ t: 'Go and meet him.', to: null, tag: 'quest', do: g => { g.ending('bookone'); } }],
+      },
+      mausoleum: {
+        text: 'The bronze choir door opens on a room built to be listened to. Lyra stands inside a ring of lamps with her father\'s office in her mouth. Kaelen is at the edge of the light with the glass arm humming.\n\nOutside, the Wearer is coming through the willows, singing the office back to her in her father\'s voice.',
+        choices: [{ t: 'Stand with her.', to: null, tag: 'quest', do: g => { g.startWearer(); } }],
+      },
+    },
+  };
+
   // ---- Finale -------------------------------------------------------------
   // Opens on its own when the Wearer falls.
   D.finale = {
@@ -1222,8 +1687,8 @@ RES.CONTENT = (function () {
     { zone: 'grove', type: 'quiet', pos: [2010, 1520] },
     { zone: 'grove', type: 'quiet', pos: [1120, 780] },
     { zone: 'grove', type: 'hound', pos: [2460, 1980], pack: 2 },
-    { zone: 'deepgrove', type: 'hound', pos: [1420, 1320], pack: 3 },
-    { zone: 'deepgrove', type: 'wearer', pos: [1100, 470], boss: true },
+    { zone: 'deepwoods', type: 'hound', pos: [1900, 1300], pack: 3 },
+    { zone: 'mausoleum', type: 'wearer', pos: [900, 380], boss: true },
   ];
 
   // ---------------------------------------------------------------- world anchors
@@ -1249,9 +1714,24 @@ RES.CONTENT = (function () {
       entry: [240, 2260], lamp: [380, 2180],
     },
     deepgrove: {
-      name: 'The Deep Grove', sub: 'the Stool and the Casing', kicker: 'Greenroot Wood',
+      name: 'The Deep Grove', sub: 'the Stool', kicker: 'Greenroot Wood',
       w: 2400, h: 2200, ambience: 'deep', music: 'deep', light: 0.14, weather: 'fireflies',
       entry: [1180, 2020], lamp: [1160, 1900],
+    },
+    rootvault: {
+      name: 'The Root-vault', sub: 'under the Oakhaven quarry', kicker: 'The Resonant Reach',
+      w: 1800, h: 1600, ambience: 'cave', music: 'cave', light: 0.04, weather: 'embers',
+      entry: [900, 1380], lamp: [900, 1320],
+    },
+    deepwoods: {
+      name: 'The Deep Woods', sub: "the Kestrel's camp", kicker: 'The Spectral Woods',
+      w: 2600, h: 2200, ambience: 'deep', music: 'deep', light: 0.16, weather: 'fireflies',
+      entry: [1300, 2020], lamp: [1260, 1950],
+    },
+    mausoleum: {
+      name: 'The Mausoleum of Chords', sub: 'the ring of lamps', kicker: 'The Spectral Woods',
+      w: 1800, h: 1700, ambience: 'cave', music: 'mausoleum', light: 0.12, weather: 'motes',
+      entry: [900, 1500], lamp: [900, 1440],
     },
   };
 
@@ -1267,7 +1747,13 @@ RES.CONTENT = (function () {
     { zone: 'grove', pos: [400, 2180], name: 'The marble arch' },
     { zone: 'grove', pos: [1600, 1580], name: 'The Sunken Court' },
     { zone: 'deepgrove', pos: [1160, 1900], name: 'The gap in Greenroot' },
-    { zone: 'deepgrove', pos: [1100, 760], name: 'The Casing' },
+    { zone: 'deepgrove', pos: [1100, 1000], name: 'The Stool' },
+    { zone: 'rootvault', pos: [900, 1320], name: 'The cage landing' },
+    { zone: 'rootvault', pos: [900, 520], name: 'The Casing' },
+    { zone: 'deepwoods', pos: [1260, 1950], name: 'The south landing' },
+    { zone: 'deepwoods', pos: [1300, 1700], name: "The Kestrel's camp" },
+    { zone: 'mausoleum', pos: [900, 1440], name: 'The narthex' },
+    { zone: 'mausoleum', pos: [900, 380], name: 'The ring of lamps' },
   ];
 
   const GATES = [
@@ -1279,6 +1765,12 @@ RES.CONTENT = (function () {
     { zone: 'grove', pos: [150, 2300], to: 'reach', tx: 3480, ty: 2360, label: 'Back to the Reach', back: true },
     { zone: 'reach', pos: [1900, 380], to: 'deepgrove', tx: 1180, ty: 2040, label: 'The Deep Grove', need: 'coil_done', lockedText: 'The gap in the oaks closes as you approach. Kaelen\'s pass may open it.' },
     { zone: 'deepgrove', pos: [1180, 2100], to: 'reach', tx: 1900, ty: 300, label: 'Out of the wood', back: true },
+    { zone: 'reach', pos: [760, 2030], to: 'rootvault', tx: 900, ty: 1120, label: 'The Root-vault lift', need: 'coil_done', lockedText: 'The cage is chained until Kaelen sets the pass.' },
+    { zone: 'rootvault', pos: [900, 1480], to: 'reach', tx: 760, ty: 1970, label: 'The quarry headframe', back: true },
+    { zone: 'grove', pos: [2920, 2100], to: 'deepwoods', tx: 1300, ty: 1880, label: 'The south landing', need: 'part4', lockedText: 'The Kestrel has not put down here yet.' },
+    { zone: 'deepwoods', pos: [1300, 2110], to: 'grove', tx: 2920, ty: 2040, label: 'Back to Whisper-Grove', back: true },
+    { zone: 'deepwoods', pos: [1300, 330], to: 'mausoleum', tx: 900, ty: 1500, label: 'The Mausoleum of Chords', need: 'part4' },
+    { zone: 'mausoleum', pos: [900, 1600], to: 'deepwoods', tx: 1300, ty: 430, label: 'Out to the Deep Woods', back: true },
   ];
 
   const PICKUPS = [
@@ -1305,9 +1797,18 @@ RES.CONTENT = (function () {
     { zone: 'grove', item: 'silver', n: 1, pos: [1180, 1700], respawn: 5 },
     { zone: 'grove', item: 'herb', n: 2, pos: [2420, 1900], respawn: 2 },
     { zone: 'grove', item: 'sovereigns', n: 18, pos: [1820, 820], respawn: 6 },
-    // deep grove
+    // deep grove (optional Greenroot)
     { zone: 'deepgrove', item: 'glass', n: 2, pos: [1460, 900], respawn: 6 },
     { zone: 'deepgrove', item: 'herb', n: 2, pos: [820, 1300], respawn: 3 },
+    // root-vault
+    { zone: 'rootvault', item: 'brass', n: 1, pos: [1360, 1160], respawn: 5 },
+    { zone: 'rootvault', item: 'silver', n: 1, pos: [430, 1160], respawn: 5 },
+    // deep woods
+    { zone: 'deepwoods', item: 'glass', n: 1, pos: [2050, 1600], respawn: 5 },
+    { zone: 'deepwoods', item: 'herb', n: 2, pos: [760, 1500], respawn: 3 },
+    // mausoleum
+    { zone: 'mausoleum', item: 'silver', n: 1, pos: [420, 920], respawn: 5 },
+    { zone: 'mausoleum', item: 'glass', n: 1, pos: [1380, 920], respawn: 5 },
   ];
 
   const BENCH = { zone: 'oakhaven', pos: [740, 1300] };
@@ -1323,7 +1824,24 @@ RES.CONTENT = (function () {
     order: [3, 1, 5, 2, 4],
   };
   const CRATES = { zone: 'oakhaven', pos: [2380, 760] };
-  const BOSS_GATE = { zone: 'deepgrove', pos: [1100, 560], need: 'coil_done' };
+  const SKEPS = [
+    { zone: 'oakhaven', pos: [1300, 960], bit: 1, name: "Bettany's skep", news: 'A girl born to the Madders on Nullday, with her grandmother\'s hands.', told: 'The straw hums back once, the way a kettle thinks about boiling.' },
+    { zone: 'oakhaven', pos: [2010, 1420], bit: 2, name: "The orchard skep", news: 'The dead, in the order of the years: Essa, the year the old king went into the glass; Joram Pellow, in 418.', told: 'Inside the straw something settles.' },
+    { zone: 'oakhaven', pos: [2040, 840], bit: 4, name: 'The chapel skep', news: 'Your own name, and that you came up the Greenroot road in the autumn.', told: 'The hum inside changes by a half-tone, as if somebody had made room.' },
+  ];
+  const BOUGH = { zone: 'reach', pos: [3050, 640], name: 'The chalked iron-bough' };
+  const SCREE = { zone: 'reach', pos: [3138, 680], name: 'A scree of loose stones' };
+  const WAGON = { zone: 'reach', pos: [2100, 2470], name: "Tomas's timber wagon" };
+  const FLEECE = { zone: 'oakhaven', pos: [2100, 1400], name: 'A sacking of grey fleece' };
+  const BOSS_GATE = { zone: 'rootvault', pos: [900, 460], need: 'coil_done' };
+  const AEGIS = { zone: 'grove', pos: [1960, 960], name: 'The Aegis Sentinel' };
+  const PRESS = { zone: 'grove', pos: [2600, 1800], name: 'An Office hand-press' };
+  const WEAVER = { zone: 'grove', pos: [950, 700], name: 'The Whisper Catacombs' };
+  const TOMBS = { zone: 'mausoleum', pos: [900, 900], name: "The Cantors' tombs" };
+  const SILK = { zone: 'deepwoods', pos: [1900, 1300], name: 'A weaverling nest' };
+  const VALVE = { zone: 'deepwoods', pos: [2150, 1000], name: 'The Office cutter' };
+  const LIFTTANK = { zone: 'deepwoods', pos: [1140, 1660], name: "The Kestrel's lift-tank" };
+  const WEARER = { zone: 'mausoleum', pos: [900, 380], name: 'The Wearer' };
 
   const SIGNS = [
     { zone: 'oakhaven', pos: [1550, 1700], text: 'OAKHAVEN. North Gate, and the road beyond.' },
@@ -1351,10 +1869,63 @@ RES.CONTENT = (function () {
     kestrel: { title: 'The Drift-Kestrel', body: 'A skyship at the mooring mast. Captain Vane, late of the Wave-Cutter, Rust Coast. Twelve crates in his hold for the quarry garrison, and at the dead hour the crates say names.' },
     orla: { title: 'Orla Hale', body: 'Rooted into her chair on the lane behind the tannery. Her son Davin sang a harvest song at the Boar and something with nobody inside it sang it back.' },
     davin: { title: 'The Fourth Line', body: 'Davin Hale sang his mother\'s harvest song at the Boar on a Driftday. The hounds sang it back, all the lines, even the fourth. That was the last anyone saw of him.' },
+    tobiah: { title: 'Tobiah Marsh', body: 'A junior engineer on the Oakhaven night shift, and the only man who kept an honest copy of Kaelen\'s method. He wrote the margin in Kaelen\'s own hand: on failure of the hold, slippage is to be absorbed by the source. He keeps the pumps running, and later the Kestrel\'s number-three lift-tank.' },
+    ada: { title: 'Ada Pellow', body: 'A widow of Cooper\'s Row. Her husband Joram went into the ground in 418 with a stone on his tongue, and the First Reed she kept split in the frost. She wanted his note cut true more than she wanted it to sound. She sits under a reed that hangs level, and the lane has stopped crossing her street.' },
+    bees: { title: 'Telling the Bees', body: 'In the Reach you tell the bees every birth and death, or they go. Bettany\'s three skeps had gone quiet since the Hedge went up: one behind her house wanted a birth, one in the Governor\'s orchard the dead, one by the Chapel the stranger. A murmur close to the straw, not a shout.' },
+    tomas: { title: 'Reeds-Miner Tomas', body: 'A timber-cutter on the Long Common, one load short of the Synod\'s quota. The iron-bough he fells is chalked at the edge of the hound-beds and rings like a bell. He will call the felling off rather than lose a man to a stroke, and he counts his pay out of a sock that hums.' },
+    deepwoods: { title: 'The Deep Woods', body: 'The spectral willow country north of Whisper-Grove. The trees are a hundred feet of silver, the ground keeps no road, and the Kestrel came down in it with her number-three tank holed. The Office cutter went down a mile east. South-west are weaverling nests; north, the Mausoleum of Chords.' },
+    mausoleum: { title: 'The Mausoleum of Chords', body: 'The Cantors\' tombs in the Deep Woods, four scribes rung from the highest note to the lowest. The bells open the bronze choir door. Inside, the Wearer waits where Lyra\'s father\'s office was last sung, and the coda is the only bar it cannot answer.' },
+  };
+
+  // Main entries open with the chronicle; side entries open where they are met.
+  const CODEX_ORDER = [
+    'oakhaven', 'hedge', 'narrow', 'hush', 'flume', 'wethers', 'cacophony',
+    'glass', 'rite', 'lyra', 'kaelen', 'tobiah', 'orla', 'davin', 'ada', 'tomas', 'bees',
+    'root', 'kestrel', 'sable', 'grove', 'catalogue', 'deepwoods', 'mausoleum',
+  ];
+
+  // Entry id -> earliest mq stage at which the chronicle has earned it.
+  const CODEX_BEATS = {
+    oakhaven: 0, hedge: 1, narrow: 1, rite: 1, lyra: 1,
+    flume: 2, cacophony: 2,
+    glass: 3, kaelen: 3, tobiah: 3,
+    root: 5, kestrel: 8,
+    sable: 9, grove: 9, catalogue: 12,
+    deepwoods: 13, mausoleum: 16,
+  };
+
+  // One orientation card per part, using only facts the chronicle has already told.
+  const JOURNAL_RECAPS = {
+    part1: {
+      title: 'Part One — The Rite',
+      text: 'Oakhaven stands under the Hedge, and the Church\'s Rite of Pure Unison falls on Hearthday. Lyra Ashgrove has sent for me. Whatever the Cantor wants, the town is already holding its breath.',
+    },
+    part2: {
+      title: 'Part Two — The Greening',
+      text: 'Kaelen\'s coil turned the bit, and the Root drank. Oakhaven is going under, and the Kestrel is waiting at the mooring mast. I have to get the town aboard before the oaks close over it.',
+    },
+    part3: {
+      title: 'Part Three — The Forgetting',
+      text: 'The Rite is broken and Oakhaven is under; the Kestrel is carrying the town. She has put down over Whisper-Grove. Sable is in the Sunken Court, and the Office\'s Malting is beyond the Cloister.',
+    },
+    part4: {
+      title: 'Part Four — Coda',
+      text: 'The Kestrel came down in the Deep Woods with her number-three tank holed. Sable\'s ledger is carrying the names home, and the Phantom Weaver\'s shroud is cut. Tobiah can patch the tank with lift-silk and a relief valve; the Mausoleum of Chords is north of the camp.',
+    },
   };
 
   // ---------------------------------------------------------------- endings
   const ENDINGS = {
+    bookone: {
+      kicker: 'Chronicle I · Book One',
+      title: 'The Herald on the South Road',
+      paras: [
+        'The Wearer bursts inside the ring of lamps, and everything it ever ate comes out at once, ending with Tobin Ashgrove, getting louder. Then the echoes go out over the Deep Woods, one by one, and the Mausoleum of Chords is only a building again.',
+        'Lyra comes back to the fire with her father\'s office still in her mouth. She does not sing it. She sits down beside Kaelen and takes the glass hand, not the easy one, and the camp is quiet in the way a room is quiet after a bell.',
+        'In the morning somebody comes up the south road on foot, alone, in white and gold: a Synod herald with a writ of grace and a ledger of names. Vane puts the kettle on. Kaelen goes to meet him. Lyra stays by the fire and waits to hear what the Reach has decided she is.',
+        'Book One ends there, with the herald\'s shadow long on the moss and the Kestrel\'s number-three tank holding, and the Deep Woods listening for the next note.',
+      ],
+    },
     save: {
       kicker: 'Chronicle I · The Fifth',
       title: 'The Bore Is Broken',
@@ -1413,6 +1984,74 @@ RES.CONTENT = (function () {
       'A ring of pale mushrooms has come up around the Stool in the last hour.',
       'Something under the roots is sending in no key the Octave uses.',
     ],
+    rootvault: [
+      'The pumps count under the floor, slow as a sleeper breathing.',
+      'Green light moves along a seam in the Root and does not come back.',
+      'Somewhere above, the cage knocks once against the shaft.',
+    ],
+    deepwoods: [
+      'Silver willow fronds touch the moss, and the moss lights where they touch.',
+      'The Kestrel ticks as she cools, a mile from anywhere she meant to be.',
+      'Far north, the Mausoleum of Chords rings once and thinks better of it.',
+    ],
+    mausoleum: [
+      'Four tombs wait under the lamps, each with its own note.',
+      'The bronze choir door holds a hum you feel in your teeth.',
+      'A lamp gutters, and the ring of light moves a hand’s width closer.',
+    ],
+  };
+
+  // Camp life: short, stage-aware chatter while the party is encamped in
+  // Whisper-Grove (Part Three) or the Deep Woods (Part Four).
+  const CAMP_LINES = {
+    part3: {
+      site: { zone: 'grove', x: 2920, y: 2080, r: 300 },
+      early: [
+        { who: 'Lyra', text: "The Kestrel is down safe. The water is listening back; I can hear it under the marble." },
+        { who: 'Kaelen', text: "The ramp held. Do not ask the hull to do it twice." },
+        { who: 'Vane', text: "Winch is set. If the marble starts singing, come back to the ship." },
+        { who: 'Tobiah', text: "The lift-tank is holding. Keep the landing clear." },
+        { who: 'Mags', text: "Kettle's on. Nobody goes into the dead city without a cup." },
+      ],
+      mid: [
+        { who: 'Lyra', text: "The Cloister has gone quiet. I do not trust a quiet room." },
+        { who: 'Kaelen', text: "A press tuned to seven forty-one. Keep it away from the hull." },
+        { who: 'Vane', text: "The landing is holding. The Kestrel is not leaving without us." },
+        { who: 'Tobiah', text: "The hull ticks when it cools. That is all it is. I think." },
+        { who: 'Mags', text: "Your coat is wet through. Sit by the fire before the catacombs." },
+      ],
+      late: [
+        { who: 'Lyra', text: "The names are going home. I can hear them leaving." },
+        { who: 'Kaelen', text: "The Deep Woods are north. The tank is ready for one more hop." },
+        { who: 'Vane', text: "South landing is open. Get aboard before the Office finds its feet." },
+        { who: 'Tobiah', text: "Valve is packed. Try not to drop it in the willows." },
+        { who: 'Mags', text: "Take the tea. You will need something warm where you are going." },
+      ],
+    },
+    part4: {
+      site: { zone: 'deepwoods', x: 1180, y: 1800, r: 300 },
+      early: [
+        { who: 'Lyra', text: "The Mausoleum is north. It is ringing for me." },
+        { who: 'Kaelen', text: "Three bolts and a valve. Then we can leave this clearing." },
+        { who: 'Vane', text: "Camp is set. Nests south-west, cutter east. Come back before dark." },
+        { who: 'Tobiah', text: "Silk first, valve second. Bring both and I will make her lift." },
+        { who: 'Mags', text: "Arm's not broken. Kettle's not cold. Sit down anyway." },
+      ],
+      mid: [
+        { who: 'Lyra', text: "The choir door is opening. I can feel the four notes in my teeth." },
+        { who: 'Kaelen', text: "The tank will hold. The rest of us will have to." },
+        { who: 'Vane', text: "She will lift for forty miles. Enough to reach the Mausoleum." },
+        { who: 'Tobiah', text: "The patch is holding. Do not make me say it twice." },
+        { who: 'Mags', text: "Blankets are counted. Nobody sleeps outside tonight." },
+      ],
+      late: [
+        { who: 'Lyra', text: "The ring of lamps is waiting. I am not afraid of my father's voice." },
+        { who: 'Kaelen', text: "One strike. When it is inside the lamps. Not before." },
+        { who: 'Vane', text: "The Kestrel is ready. Come back and we will leave this wood." },
+        { who: 'Tobiah', text: "Tank is holding. Valve is holding. I am holding." },
+        { who: 'Mags', text: "Come back to the fire. I will keep the kettle on." },
+      ],
+    },
   };
 
   const CONTROLS = [
@@ -1423,7 +2062,9 @@ RES.CONTENT = (function () {
 
   return {
     CALLINGS, ITEMS, RECIPES, SKILLS, QUESTS, NPCS, CROWD, DIALOGUES: D, ENEMIES, SPAWNS,
-    ZONES, LAMPS, GATES, PICKUPS, BENCH, STONES, CRATES, BOSS_GATE, SIGNS, CODEX, ENDINGS,
-    AMBIENT, CONTROLS,
+    ZONES, LAMPS, GATES, PICKUPS, BENCH, STONES, CRATES, SKEPS, BOUGH, SCREE, WAGON, FLEECE, BOSS_GATE,
+    AEGIS, PRESS, WEAVER, TOMBS, SILK, VALVE, LIFTTANK, WEARER, SIGNS, CODEX, ENDINGS,
+    CODEX_ORDER, CODEX_BEATS, JOURNAL_RECAPS,
+    AMBIENT, CAMP_LINES, CONTROLS,
   };
 })();

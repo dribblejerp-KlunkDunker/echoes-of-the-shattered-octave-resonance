@@ -1,9 +1,9 @@
 // ============================================================
 //  game2d.js — the chronicle itself.
 //
-//  Real-time combat (light combo, heavy, guard/parry, dodge, songs),
-//  companion AI, enemy wind-ups and telegraphs, the Narrow, quests,
-//  branching dialogue, crafting, skill paths, saves and co-op hooks.
+//  Movement and the field's roaming Cacophony, companion AI, the
+//  painted command battle, the Narrow, quests, branching dialogue,
+//  crafting, skill paths, saves and co-op hooks.
 // ============================================================
 'use strict';
 
@@ -14,7 +14,10 @@ RES.GAME = (function () {
   const lerp = (a, b, t) => a + (b - a) * t;
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   const rand = (a, b) => a + Math.random() * (b - a);
+  const approach = (v, t, step) => v < t ? Math.min(t, v + step) : Math.max(t, v - step);
   const SAVE_KEY = 'octave.resonance.save.v1';
+  const GUEST_SAVE_KEY = 'octave.resonance.guest.v1';
+  const SAVE_VERSION = 2;
   const DAY = 720;                       // seconds for a whole day
   let idc = 0;
 
@@ -24,13 +27,13 @@ RES.GAME = (function () {
     world: { tod: .70, day: 1, night: .30, weather: 'clear', taken: {}, cleared: {} },
     npcs: [], crowd: [], enemies: [], companion: null, companionMode: 'follow',
     projectiles: [], telegraphs: [], decals: [], activeLights: [], floaters: [],
-    flags: {}, quests: {}, affinity: {}, unlocked: [], inv: {}, equip: {},
+    flags: {}, quests: {}, affinity: {}, unlocked: [], codex: [], inv: {}, equip: {},
     meta: { playtime: 0, kills: 0, deaths: 0 }, lastLamp: { zone: 'oakhaven', x: 1500, y: 1140 },
     dialogue: null, hitstop: 0, castLock: 0, fade: 0, boss: null, bossActive: false, bossBar: false,
     input: { up: false, down: false, left: false, right: false, aimX: 1500, aimY: 1200, attack: false, heavy: false, guard: false, dodge: false, lock: false },
     inputPrev: {}, aim: { x: 1, y: 0 }, mouseWorld: { x: 1500, y: 1200 },
     cameraFocus: null, titleTimer: 0, net: { role: null, connected: false, code: null, status: '', transport: null, guest: null, host: null, snap: null },
-    tutorial: 0, shopOpen: false, pendingFinale: 0, paused: false, version: 1,
+    tutorial: 0, shopOpen: false, pendingFinale: 0, pendingStory: 0, paused: false, version: SAVE_VERSION,
     battle: null, encounterCd: 2, battleVictoryT: 0, battleIntro: 0,
   };
 
@@ -53,6 +56,7 @@ RES.GAME = (function () {
   }
   function weaponDef() { return C.ITEMS[G.equip.weapon] || C.ITEMS.sword; }
   function armorDef() { return C.ITEMS[G.equip.armor] || C.ITEMS.jerkin; }
+  function offhandDef() { const it = G.equip.off && C.ITEMS[G.equip.off]; return it && it.def ? it.def : 0; }
 
   // ---------------------------------------------------------------- creation
   function makePlayer(name, callingId, look, cloak) {
@@ -63,7 +67,8 @@ RES.GAME = (function () {
       female: false, tall: 1,
     }, look || {});
     const p = {
-      kind: 'player', x: 1500, y: 1980, fx: 0, fy: 1, speed: 0, phase: 0,
+      kind: 'player', x: 1500, y: 1980, fx: 0, fy: 1, vfx: 0, vfy: 1, speed: 0, phase: 0,
+      mvx: 0, mvy: 0, lungeT: 0, lungeSp: 0, lungeX: 0, lungeY: 0,
       action: '', actionT: 0, actionDur: 0, combo: 0, comboT: 0, run: false,
       hp: call.hp, maxHp: call.hp, voice: call.voice, maxVoice: call.voice,
       stamina: call.stamina, maxStamina: call.stamina, staminaDelay: 0,
@@ -72,6 +77,7 @@ RES.GAME = (function () {
       hitDone: false, guarding: false, parryT: 0, riposteT: 0, dodging: 0,
       ward: 0, hurtT: 0, dead: false, radius: 13, height: 96,
       castSong: null, cooldowns: {}, tonic: 3, lureT: 0,
+      pistolLoaded: 0, guardHeavyUsed: 0, loadBearingUsed: 0,
     };
     p.inv = {};
     for (const k in call.start) p.inv[k] = call.start[k];
@@ -95,10 +101,11 @@ RES.GAME = (function () {
   function newGame(name, callingId, look, cloak) {
     G.name = (name || 'Wren').slice(0, 18);
     G.world = { tod: .70, day: 1, night: .30, weather: 'clear', taken: {}, cleared: {} };
-    G.flags = {}; G.quests = {}; G.affinity = {}; G.unlocked = ['oakhaven', 'hedge', 'narrow'];
+    G.flags = {}; G.quests = {}; G.affinity = {}; G.unlocked = ['oakhaven']; G.codex = [];
     G.enemies = []; G.projectiles = []; G.telegraphs = []; G.decals = []; G.activeLights = [];
     G.hitstop = 0; G.boss = null; G.bossActive = false; G.companion = null; G.companionMode = 'follow';
     G.meta = { playtime: 0, kills: 0, deaths: 0 };
+    G.campLineIndex = 0;
     G.lastLamp = { zone: 'oakhaven', x: 1500, y: 1140 };
     G.skills = {};
     G.player = makePlayer(G.name, callingId, look, cloak);
@@ -124,6 +131,10 @@ RES.GAME = (function () {
     for (const id in C.NPCS) {
       const n = C.NPCS[id];
       if (n.zone !== G.zoneKey) continue;
+      if (id === 'sablewg' && !G.flags.part3) continue;
+      if (id === 'vanedw' && !G.flags.part4) continue;
+      if (id === 'tomas' && G.flags.sideq_closed) continue;
+      if (id === 'bettany' && G.flags.sideq_closed) continue;
       const look = Object.assign({}, n.look);
       const a = {
         kind: 'npc', npcId: id, x: n.pos[0], y: n.pos[1], home: n.pos.slice(),
@@ -187,13 +198,14 @@ RES.GAME = (function () {
     // icons for anything lying in the grass
     for (const id in C.ITEMS) if (!E_icons[id]) E_icons[id] = P.itemIcon(C.ITEMS[id].icon, 34);
     // the roots part for a traveller carrying the coil
-    if (key === 'deepgrove' && G.zone.roots && (G.flags.coil_done || G.flags.boss_down)) {
+    if (key === 'rootvault' && G.zone.roots && (G.flags.coil_done || G.flags.boss_down)) {
       G.zone.roots.alpha = 0; G.zone.roots.disabled = true;
       G.zone.colliders = G.zone.colliders.filter(c => c.kind !== 'roots');
     }
     G.battle = null;
     E.setZone(G.zone);
     E.audio.setZone(key);
+    E.audio.setBattle(false);
     spawnNPCs();
     spawnEnemies();
     if (G.companion) {
@@ -235,7 +247,7 @@ RES.GAME = (function () {
       return;
     }
     G.quests[id] = { stage: stage || 0, done: false };
-    if (id === 'mq') G.flags.mq_stage = Math.max(G.flags.mq_stage || 0, stage || 0);
+    if (id === 'mq') { G.flags.mq_stage = Math.max(G.flags.mq_stage || 0, stage || 0); syncCodex(stage || 0, false); }
     const q = C.QUESTS[id];
     toast('New ' + (q.kind === 'Chronicle' ? 'chronicle' : 'task') + ': ' + q.title, 'gold');
     sfx('banner');
@@ -244,11 +256,30 @@ RES.GAME = (function () {
   function stageQuest(id, n) {
     if (!G.quests[id]) startQuest(id, n);
     else G.quests[id].stage = n;
-    if (id === 'mq') G.flags.mq_stage = n;
+    if (id === 'mq') { G.flags.mq_stage = n; syncCodex(n, false); }
     const q = C.QUESTS[id];
     if (q && q.stages[n]) toast(q.stages[n].obj, 'voice');
     if (RES.UI) RES.UI.refreshHUD();
     save();
+  }
+  // Codex entries live apart from zone discovery, so a save no longer drops
+  // them when it filters unlocked ids down to real zones.
+  function unlockCodex(id, quiet) {
+    if (!C.CODEX[id] || G.codex.includes(id)) return false;
+    G.codex.push(id);
+    if (!quiet) toast('Codex: ' + C.CODEX[id].title, 'voice');
+    return true;
+  }
+  function syncCodex(stage, quiet) {
+    const beats = C.CODEX_BEATS || {};
+    let added = 0, last = '';
+    for (const id of C.CODEX_ORDER) {
+      if (beats[id] == null || stage < beats[id]) continue;
+      if (unlockCodex(id, true)) { added++; last = C.CODEX[id].title; }
+    }
+    if (added && !quiet) {
+      toast(added === 1 ? 'Codex: ' + last : 'Codex: ' + added + ' entries added.', 'voice');
+    }
   }
   function finishQuest(id) {
     if (!C.QUESTS[id]) return;
@@ -295,7 +326,7 @@ RES.GAME = (function () {
     quest(id) { return G.quests[id] ? G.quests[id].stage : 0; },
     companion(id) { setCompanion(id); },
     affinity(id, n) { G.affinity[id] = (G.affinity[id] || 0) + n; },
-    unlock(id) { if (id && !G.unlocked.includes(id)) { G.unlocked.push(id); toast('Codex: ' + (C.CODEX[id] ? C.CODEX[id].title : id), 'voice'); } },
+    unlock(id) { unlockCodex(id, false); },
     heal(n) { if (!G.player) return; G.player.hp = Math.min(G.player.maxHp, G.player.hp + n); E.floatText(G.player.x, G.player.y - 60, '+' + n, '#b6e59a', 'heal'); E.burst(G.player.x, G.player.y - 40, 10, { col: '#b6e59a', glow: true, life: .8, speed: 40 }); },
     buy(id, price, n) {
       n = n || 1;
@@ -306,6 +337,13 @@ RES.GAME = (function () {
     say(t) { toast(t, 'voice'); },
     setFlag(n, v) { G.flags[n] = v; },
     set(name, v) { G[name] = v; },
+    startGolems() { startGolems(); },
+    startAegis() { startAegis(); },
+    startWeaver() { startWeaver(); },
+    startPart3() { startPart3(); },
+    startPart4() { startPart4(); },
+    startWearer() { startWearer(); },
+    ending(key) { endGame(key || 'bookone'); },
   };
 
   // ---------------------------------------------------------------- companion
@@ -341,11 +379,17 @@ RES.GAME = (function () {
     if (p.stamina < cost) { toast('You are winded.', 'bad'); return; }
     p.stamina -= cost; p.staminaDelay = .7;
     p.action = heavy ? 'heavy' : (p.combo % 3 === 2 ? 'light3' : p.combo % 3 === 1 ? 'light2' : 'light1');
-    p.actionDur = heavy ? .82 : .42;
+    // Weapon speed changes the field swing, never the damage.
+    p.actionDur = (heavy ? .82 : .42) / (weaponDef().speed || 1);
     p.actionT = 0; p.hitDone = false; p.combo = heavy ? 0 : (p.combo + 1) % 3; p.comboT = 1.2;
     p.guarding = false;
     sfx('swing');
     E.dust(p.x, p.y, 3);
+    const ang = aimAngle();
+    p.lungeT = heavy ? .16 : .11;
+    p.lungeSp = heavy ? 300 : 210;
+    p.lungeX = Math.cos(ang); p.lungeY = Math.sin(ang);
+    p.vfx = p.lungeX; p.vfy = p.lungeY;
     if (heavy) { p.stamina -= 8; E.shake(.15, .2); }
   }
 
@@ -386,6 +430,16 @@ RES.GAME = (function () {
       if (crit) dmg *= 1.7;
       dmg = Math.round(dmg);
       damageEnemy(en, dmg, { crit, heavy, angle: a, combo: p.combo });
+      if (!en.dead && G.equip.weapon === 'pistol' && p.pistolLoaded) {
+        p.pistolLoaded = 0;
+        damageEnemy(en, 4, {});
+        E.spark(en.x, en.y - 52, '#8ee6d2', 12, 200);
+        E.floatText(en.x, en.y - (en.height || 60) - 8, 'shot', '#8ee6d2', 'small');
+      }
+      if (!en.dead && p.callingId === 'penitent' && heavy) {
+        en.burnT = 3; en.burnDps = 3;
+        E.spark(en.x, en.y - 44, '#ff9a5a', 10, 170);
+      }
       if (G.skills.b_momentum && p.combo === 2 && !heavy) en.poise -= 12;
       if (G.skills.b_glass) {
         for (let i = 0; i < 3; i++) E.addParticle({ x: en.x, y: en.y - 40, vx: rand(-60, 60), vy: rand(-90, -20), life: .7, max: .7, size: 2.5, col: '#8ee6d2', type: 'streak', grav: 300, glow: true });
@@ -425,11 +479,9 @@ RES.GAME = (function () {
     E.burst(en.x, en.y - (en.height || 60) * .5, 26, { col: en.type === 'quiet' ? '#c0a6ff' : en.type === 'golem' ? '#ffb060' : '#ffd9a0', speed: 90, life: 1.1, glow: true, grav: 80 });
     E.shockwave(en.x, en.y, 8, 70, en.type === 'quiet' ? '#c0a6ff' : '#e0a84e', .5, 2);
     if (en.boss) {
-      G.bossActive = false; G.bossBar = false; G.flags.boss_down = 1; stageQuest('mq', 6);
+      G.bossActive = false; G.bossBar = false; G.flags.boss_down = 1;
       E.screenFlash(180, 255, 230, .5, 1.2); E.shake(.6, 1.2); sfx('boss');
       if (RES.UI) RES.UI.boss(null);
-      G.pendingFinale = 2.2;
-      toast('The Wearer is silent. The bore is quiet.', 'good');
       save();
       return;
     }
@@ -446,6 +498,8 @@ RES.GAME = (function () {
     const p = G.player;
     if (!p || p.dead) return;
     opts = opts || {};
+    // The Penitent's Glass-fire passive turns part of the Hush aside.
+    if (G.callingId === 'penitent' && opts.source && (opts.source.type === 'quiet' || opts.source.type === 'swarm')) amount *= .8;
     if (p.dodging > 0) return;
     if (p.guarding && p.parryT > 0) {
       // perfect parry
@@ -461,15 +515,38 @@ RES.GAME = (function () {
       return;
     }
     if (p.guarding) {
-      if (G.skills.b_guard || p.stamina > 0) {
-        p.stamina -= amount * 1.6;
+      const heavyBlow = !!opts.heavy || amount >= 18;
+      if (G.skills.b_guard && heavyBlow && !p.guardHeavyUsed) {
+        p.guardHeavyUsed = 1;
+        amount = 0;
+        E.floatText(p.x, p.y - 70, 'BLOCKED', '#ffd9a0', 'crit');
+        E.shockwave(p.x, p.y, 10, 80, '#ffd9a0', .5, 3);
+        sfx('parry');
+      } else if (G.skills.b_guard || p.stamina > 0) {
+        // Iron Guard also cuts the printed 35% off the guard's stamina cost.
+        p.stamina -= amount * (G.skills.b_guard ? 1.04 : 1.6);
         amount *= G.skills.b_guard ? .18 : .28;
         E.spark(p.x + Math.cos(opts.angle || 0) * 20, p.y - 42, '#ffd9a0', 8, 140);
       }
-      if (p.stamina <= 0) { p.stamina = 0; p.guarding = false; toast('Guard broken.', 'bad'); }
+      if (amount <= 0) { if (RES.UI) RES.UI.refreshHUD(); return; }
+      if (p.stamina <= 0) {
+        if (p.callingId === 'quarry' && !p.loadBearingUsed) {
+          p.loadBearingUsed = 1; p.stamina = 1;
+          E.floatText(p.x, p.y - 70, 'LOAD-BEARING', '#ffd9a0', 'crit');
+          toast('Load-Bearing holds the guard.', 'good');
+        } else {
+          p.stamina = 0; p.guarding = false; toast('Guard broken.', 'bad');
+        }
+      }
+    }
+    if (p.shield > 0) {
+      const soak = Math.min(p.shield, amount);
+      p.shield -= soak; amount -= soak;
+      if (soak > 0) E.floatText(p.x, p.y - 64, 'warded ' + Math.round(soak), '#8ee6d2', 'small');
+      if (amount <= 0) { if (RES.UI) RES.UI.refreshHUD(); return; }
     }
     if (p.ward > 0) amount *= .6;
-    amount = Math.max(1, Math.round(amount * (1 - (armorDef().def || 0) * .012)));
+    amount = Math.max(1, Math.round(amount * (1 - ((armorDef().def || 0) + offhandDef()) * .012)));
     p.hp -= amount; p.hurtT = .25; G.hitstop = Math.max(G.hitstop, .06);
     E.floatText(p.x + rand(-6, 6), p.y - 74, '-' + amount, '#ff9a86');
     E.hurtFlash(.45); E.shake(.2, .2); sfx('hurt');
@@ -519,7 +596,7 @@ RES.GAME = (function () {
     const s = SONGS[id];
     if (!songUnlocked(id)) { toast('You have not learned that song.', 'bad'); return; }
     if ((p.cooldowns[id] || 0) > 0) { toast('The note is still sounding.', 'bad'); return; }
-    const cost = Math.round(s.cost * (G.skills.s_breath ? .8 : 1) * (G.equip.charm === 'fork_charm' ? .9 : 1));
+    const cost = Math.round(s.cost * (G.skills.s_breath ? .8 : 1) * (G.equip.charm === 'fork_charm' ? .9 : 1) * (p.callingId === 'cantor' ? .8 : 1));
     if (p.voice < cost) { toast('Your voice is spent.', 'bad'); return; }
     const quiet = G.enemies.find(e => e.type === 'quiet' && !e.dead && dist(e, p) < 170);
     if (quiet) { toast('The Quiet has taken your voice. Fight it with iron.', 'bad'); return; }
@@ -584,6 +661,19 @@ RES.GAME = (function () {
   function updateRoamer(en, dt) {
     if (en.dead) { en.fade += dt; return; }
     en.t += dt; en.hitFlash = Math.max(0, en.hitFlash - dt);
+    // Field burn runs even while contact is suppressed, so a Glass-fire heavy
+    // attack keeps working before the hounds close to a command battle.
+    if (en.burnT > 0) {
+      en.burnT = Math.max(0, en.burnT - dt);
+      en.burnTick = (en.burnTick || 0) + dt;
+      if (en.burnTick >= 1) {
+        en.burnTick -= 1;
+        en.hp -= en.burnDps || 3;
+        E.floatText(en.x, en.y - (en.height || 60), en.burnDps || 3, '#ff9a5a', 'small');
+        E.spark(en.x, en.y - 38, '#ff9a5a', 8, 130);
+        if (en.hp <= 0) { killEnemy(en); return; }
+      }
+    }
     if (G.encounterCd > 0 || G.mode !== 'play') return;
     const p = G.player; if (!p || p.dead) return;
     const dd = dist(en, p);
@@ -792,11 +882,18 @@ RES.GAME = (function () {
       n.questMark = null;
       if (n.npcId === 'lyra' && (!G.quests.mq || G.quests.mq.stage <= 1 || (G.quests.mq && G.quests.mq.stage === 4))) n.questMark = 'main';
       if (n.npcId === 'harrow' && G.flags.need_gate && !G.flags.gate_open) n.questMark = 'main';
+      if (n.npcId === 'kaelen' && G.flags.reed_taken && !G.flags.reed_note) n.questMark = 'side';
       if (n.npcId === 'kaelen' && G.flags.mq_stage >= 2 && G.flags.mq_stage < 5) n.questMark = 'main';
       if (n.npcId === 'rooke' && (!G.flags.rooke_boots || (G.flags.boots_delivered && !G.flags.boots_returned))) n.questMark = 'side';
       if (n.npcId === 'hetty' && (!G.flags.hetty_crates || G.flags.crates_heard && !G.flags.hetty_paid)) n.questMark = 'side';
       if (n.npcId === 'sable' && (!G.flags.studio_met || G.flags.stones_done && !G.flags.stones_rewarded)) n.questMark = 'side';
       if (n.npcId === 'orla' && G.inv.boots) n.questMark = 'side';
+      if (n.npcId === 'ada' && !G.flags.reed_done) n.questMark = 'side';
+      if (n.npcId === 'tam' && G.flags.reed_taken && !G.flags.reed_note) n.questMark = 'side';
+      if (n.npcId === 'tomas' && (!G.quests.tomas || (!G.quests.tomas.done && G.quests.tomas.stage < 2))) n.questMark = 'side';
+      if (n.npcId === 'bettany' && (!G.quests.bees || (!G.quests.bees.done && G.quests.bees.stage < 2))) n.questMark = 'side';
+      if (n.npcId === 'sablewg' && G.flags.part3 && G.flags.mq_stage < 13) n.questMark = 'main';
+      if (n.npcId === 'vanedw' && G.flags.part4 && G.flags.mq_stage < 17) n.questMark = 'main';
       if (n.npcId === 'vane' && G.flags.crates_heard && !G.flags.vane_told) n.questMark = 'main';
     }
   }
@@ -834,8 +931,20 @@ RES.GAME = (function () {
       case 'sign': toast(t.data.text || 'A weathered sign.', 'voice'); break;
       case 'stone': knockStone(t); break;
       case 'crates': listenCrates(t); break;
+      case 'skep': murmurSkep(t); break;
+      case 'fleece': takeFleece(t); break;
+      case 'bough': strikeBough(t); break;
+      case 'scree': throwStone(t); break;
+      case 'wagon': deliverBough(t); break;
       case 'coil': takeCoil(t); break;
       case 'bossgate': tryBoss(t); break;
+      case 'aegis': tryAegis(t); break;
+      case 'press': takePress(t); break;
+      case 'weaver': tryWeaver(t); break;
+      case 'tombs': ringTombs(t); break;
+      case 'silk': takeSilk(t); break;
+      case 'valve': takeValve(t); break;
+      case 'lifttank': patchTank(t); break;
       case 'shade': toast('A cold spot in the grass. The Hush is thin here.', 'voice'); E.screenFlash(140, 160, 190, .18, .5); break;
       default: toast('Nothing happens.', 'voice');
     }
@@ -865,6 +974,7 @@ RES.GAME = (function () {
 
   function enterNode(node, id) {
     if (!node) return;
+    if (G.dialogue && G.dialogue.tree === 'story' && id === 'greening' && G.flags.mq_stage === 7) stageQuest('mq', 8);
     // small authored rewards attached to nodes
     if (G.dialogue && G.dialogue.tree === 'rooke' && id === 'boots_done' && !G.flags.rooke_thanks) {
       G.flags.rooke_thanks = 1; giveItem('tonic', 2);
@@ -913,7 +1023,7 @@ RES.GAME = (function () {
 
   function endDialogue() {
     const wasFinale = G.dialogue && G.dialogue.tree === 'finale';
-    G.mode = 'play';
+    G.mode = G.battle ? 'battle' : (G.mode === 'ending' ? 'ending' : 'play');
     if (G.dialogue && G.dialogue.npc) G.dialogue.npc.talking = false;
     G.dialogue = null;
     E.cameraTo(G.player.x, G.player.y - 30, 1.05);
@@ -935,6 +1045,8 @@ RES.GAME = (function () {
     p.usedUnbroken = 0;
     if (G.skills.h_watch) { p.inv.tonic = (p.inv.tonic || 0) + 1; }
     G.lastLamp = { zone: G.zoneKey, x: t.x, y: t.y + 26 };
+    G.flags.tomas_called_off = 0;
+    G.houndWatch = null;
     G.world.tod = .3; G.world.day++;
     for (const en of G.enemies) { if (!en.boss && !en.dead) { en.hp = en.maxHp; en.state = 'idle'; en.poise = en.maxPoise; } }
     for (const it of G.zone.interact) { if (it.kind === 'pickup') { it.taken = false; delete G.world.taken[G.zoneKey + ':' + it.data.pos.join(',')]; } }
@@ -1005,6 +1117,201 @@ RES.GAME = (function () {
     save();
   }
 
+  function murmurSkep(t) {
+    const s = t.data;
+    const told = G.flags.bees_told || 0;
+    if (!G.quests.bees || G.quests.bees.done) { toast('The skep is quiet. Whatever the bees were keeping, they have it now.', 'voice'); return; }
+    if (told & s.bit) { toast('The straw hums low, like a kettle thinking about it.', 'voice'); return; }
+    if (Math.hypot(t.x - G.player.x, t.y - G.player.y) > 2.4 * 46) { toast('That is too far from the straw. Get close, and keep your voice in your chest.', 'bad'); return; }
+    if (noiseLevel() >= 5.2) {
+      toast('Your boots and your breath are too loud. The straw goes still. Stand a moment, then murmur again.', 'bad');
+      E.shockwave(t.x, t.y, 4, 46, '#8a7a50', .35, 2);
+      sfx('tell');
+      return;
+    }
+    G.flags.bees_told = told | s.bit;
+    toast(s.news + ' ' + s.told, 'voice');
+    E.shockwave(t.x, t.y, 6, 70, '#e0c070', .6, 2);
+    sfx('tell');
+    if (G.flags.bees_told === 7) {
+      stageQuest('bees', 1);
+      toast('All three skeps have had their news. Bettany will want to hear it.', 'good');
+      addXp(60);
+    }
+    save();
+  }
+
+  function murmurNear() {
+    if (G.mode !== 'play' || !G.zone || !G.player) return;
+    if (G.net.role === 'guest' && G.net.connected) { toast('In your friend\'s world, only they can speak for the Reach.', 'voice'); return; }
+    let best = null, bd = 2.4 * 46;
+    for (const it of G.zone.interact) {
+      if (it.kind !== 'skep') continue;
+      const d = Math.hypot(it.x - G.player.x, it.y - G.player.y);
+      if (d < bd) { bd = d; best = it; }
+    }
+    if (!best) { toast('There is no straw close enough to murmur to.', 'voice'); return; }
+    murmurSkep(best);
+  }
+
+  function takeFleece(t) {
+    if (!G.quests.tomas || G.quests.tomas.done) { toast('The sacking is empty. The mill has not carded fleece since the engine stopped.', 'voice'); return; }
+    if (G.flags.tomas_wool) { toast('You have all the wool the work will want.', 'voice'); return; }
+    G.flags.tomas_wool = 1;
+    giveItem('fleece', 1);
+    toast('You take a bundle of grey fleece from the open sacking. Nobody has carded it since the engine stopped.', 'voice');
+    save();
+  }
+
+  function gustUp() { return G.zoneKey === 'reach' && !!G.gustOn; }
+
+  function boughState() {
+    if (!G.quests.tomas || G.quests.tomas.done || G.flags.tomas_felled) return 'done';
+    if (G.flags.tomas_called_off) return 'off';
+    return gustUp() ? 'gust' : 'quiet';
+  }
+
+  function updateGusts(dt) {
+    if (G.zoneKey !== 'reach') {
+      if (G.gustOn) { G.gustOn = false; G.gustT = 0; }
+      return;
+    }
+    if (G.gustT == null) G.gustT = 8;
+    G.gustT -= dt;
+    if (G.gustT > 0) return;
+    if (G.gustOn) {
+      G.gustOn = false;
+      G.gustT = 26 + Math.random() * 12;
+    } else {
+      G.gustOn = true;
+      G.gustT = 9;
+      toast('A gust comes up the clearing. The oaks lean, and the wood is loud with leaves.', 'voice');
+    }
+  }
+
+  // A ringing stroke puts a hound on you. If it reaches the tree in chase within
+  // fourteen seconds, Tomas calls the felling off for the rest of the day.
+  function updateHoundWatch(dt) {
+    const w = G.houndWatch;
+    if (!w) return;
+    w.t += dt;
+    if (w.t > 14) { G.houndWatch = null; return; }
+    const bx = C.BOUGH.pos[0], by = C.BOUGH.pos[1];
+    for (let i = 0; i < G.enemies.length; i++) {
+      const en = G.enemies[i];
+      if (en.dead || en.type !== 'hound') continue;
+      if (en.state !== 'chase' && en.state !== 'windup') continue;
+      if (Math.hypot(en.x - bx, en.y - by) > 16 * 46) continue;
+      G.enemies.splice(i, 1);
+      G.houndWatch = null;
+      G.flags.tomas_called_off = 1;
+      G.flags.tomas_strikes = 0;
+      G.flags.tomas_wraps = 0;
+      G.flags.tomas_distracted = 0;
+      toast('The iron-bough rang and a hound came up. Tomas called it off with two falling notes. He says to leave the wood a day to forget the hour.', 'bad');
+      E.noteFx(bx, by - 46, '#ffd98a');
+      E.noteFx(bx + 26, by - 68, '#ffd98a');
+      sfx('tell');
+      save();
+      return;
+    }
+  }
+
+  function ringBough(t) {
+    toast('The bough rings like a bell, struck in a cupboard. A hound answers somewhere in the wood.', 'bad');
+    const p = G.player;
+    let hound = null;
+    for (const en of G.enemies) {
+      if (!en.dead && en.type === 'hound' && Math.hypot(en.x - p.x, en.y - p.y) < 900) { hound = en; break; }
+    }
+    if (!hound) { hound = makeEnemy('hound', p.x + rand(-90, 90), p.y - 120, {}); G.enemies.push(hound); }
+    hound.state = 'chase'; hound.target = p;
+    G.houndWatch = { t: 0 };
+    sfx('tell'); E.shake(.2, .4);
+  }
+
+  function strikeBough(t) {
+    if (!G.quests.tomas || G.quests.tomas.done) { toast('The stump of the iron-bough, sawn clean and chalked.', 'voice'); return; }
+    if (G.flags.tomas_felled) { toast('It is down. The log lies at the foot of the stump. Carry it, do not run it.', 'voice'); return; }
+    if (G.flags.tomas_called_off) { toast('Tomas has called the felling off. Leave the wood a day to forget the hour.', 'bad'); return; }
+    const wraps = G.flags.tomas_wraps || 0;
+    const stones = G.flags.tomas_distracted || 0;
+    const quiet = wraps > 0 || stones > 0 || gustUp();
+    if (!quiet) {
+      if (!hasItem('fleece')) { ringBough(t); return; }
+      takeItem('fleece', 1);
+      G.flags.tomas_wraps = 3;
+      toast('You wind the wool round the blade and bind it with a cord. It will deaden a ringing strike a few times.', 'voice');
+      save();
+      return;
+    }
+    let how;
+    if (wraps > 0) { G.flags.tomas_wraps = wraps - 1; how = 'wool'; }
+    else if (stones > 0) { G.flags.tomas_distracted = stones - 1; how = 'stone'; }
+    else how = 'gust';
+    G.flags.tomas_strikes = (G.flags.tomas_strikes || 0) + 1;
+    const n = G.flags.tomas_strikes;
+    sfx('swing'); E.dust(t.x, t.y, 5);
+    if (n < 3) {
+      const kerf = n === 1 ? 'a hand deep' : 'half through';
+      const line = how === 'gust' ? 'A gust takes the note and carries it off. The kerf is ' + kerf + '.'
+        : how === 'stone' ? 'Out past the hound-bed something four-legged is worrying a stone. The bough only knocks. The kerf is ' + kerf + '.'
+          : ['The wool takes the note. The bough only knocks. The kerf is a hand deep.', 'The kerf is half through. The bough has begun to lean.'][n - 1];
+      toast(line, 'voice');
+      save();
+      return;
+    }
+    G.flags.tomas_felled = 1;
+    G.flags.tomas_wraps = 0; G.flags.tomas_distracted = 0;
+    giveItem('bough_log', 1);
+    stageQuest('tomas', 1);
+    toast('The iron-bough lets go. It comes down across the ferns with one long flat note, and then your ears are the loudest thing in the clearing. The log lies at the foot of the stump.', 'gold');
+    E.shake(.4, .8); E.screenFlash(220, 200, 160, .25, .8);
+    addXp(60);
+    save();
+  }
+
+  function throwStone(t) {
+    if (!G.quests.tomas || G.quests.tomas.done || G.flags.tomas_felled) { toast('A scree of loose stones. Nothing left in the wood to draw off.', 'voice'); return; }
+    if (G.flags.tomas_called_off) { toast('Tomas has called the felling off. Leave the wood a day to forget the hour.', 'bad'); return; }
+    if ((G.flags.tomas_distracted || 0) > 0) { toast('The last stone is still working. Let the dogs get tired of it.', 'voice'); return; }
+    G.flags.tomas_distracted = 3;
+    toast('You throw a stone out past the hound-bed. It goes a long way through the ferns, and something four-legged breaks after it.', 'voice');
+    sfx('swing'); E.dust(t.x, t.y, 4, 'rgba(200,190,160,.4)'); E.shake(.12, .2);
+    save();
+  }
+
+  // Murmuring wants a still body: walking is quiet enough, a swing, a dodge or
+  // a hound at your shoulder is not.
+  function noiseLevel() {
+    const p = G.player;
+    if (!p) return 0;
+    let n = 0;
+    if (p.dodging > 0) n += 5.4;
+    else if (p.speed > 30) n += p.speed > 240 ? 4.4 : 3.1;
+    if (p.action) n += 5.4;
+    if (p.hurtT > 0) n += 2.6;
+    for (const en of G.enemies || []) {
+      if (en.dead) continue;
+      if ((en.state === 'chase' || en.state === 'windup') && Math.hypot(en.x - p.x, en.y - p.y) < 220) { n += 3.2; break; }
+    }
+    return n;
+  }
+
+  function deliverBough(t) {
+    if (G.flags.tomas_done) { toast('The wagon is loaded. The boards hum under your hand.', 'voice'); return; }
+    if (!G.flags.tomas_felled || !hasItem('bough_log')) { toast('Tomas\'s timber wagon. The boards hum under your hand.', 'voice'); return; }
+    takeItem('bough_log', 1);
+    G.flags.tomas_done = 1;
+    G.player.gold += 18;
+    stageQuest('tomas', 1);
+    finishQuest('tomas');
+    g.unlock('tomas');
+    toast('You set the iron-bough on the wagon without a sound. Tomas counts eighteen sovereigns out of a sock, and the sock hums too.', 'gold');
+    addXp(90);
+    save();
+  }
+
   function takeCoil(t) {
     if (G.flags.coil_taken) { toast('The bench is empty.', 'voice'); return; }
     G.flags.coil_taken = 1;
@@ -1017,30 +1324,193 @@ RES.GAME = (function () {
     save();
   }
 
-  function tryBoss(t) {
-    if (G.flags.boss_down) { toast('The Casing is quiet. Only the wind through the brass.', 'voice'); return; }
-    if (!G.flags.coil_done) { toast(t.data.lockedText || 'The roots hold the way shut.', 'bad'); return; }
-    startBoss();
+  function openStory(node) {
+    const tree = C.DIALOGUES.story;
+    if (!tree || !tree.nodes[node]) return;
+    G.dialogue = { tree: 'story', node, npc: null, typed: 0, history: [] };
+    G.prevMode = G.mode; G.mode = 'dialogue';
+    enterNode(tree.nodes[node], node);
+    if (RES.UI) RES.UI.openDialogue(null, tree.nodes[node]);
   }
 
-  function startBoss() {
+  function tryBoss(t) {
+    if (G.flags.mq_stage < 5) { toast(t.data.lockedText || 'The roots hold the way shut.', 'bad'); return; }
+    if (G.flags.golems_down) { toast('The Casing is quiet. Only the wind through the brass.', 'voice'); return; }
+    openStory('riteDoor');
+  }
+
+  function startGolems() {
     if (G.bossActive || G.battle) return;
+    if (G.zoneKey !== C.BOSS_GATE.zone) { toast('The casing is below the quarry. The Rite is not here.', 'bad'); return; }
+    G.flags.boss_kind = 'golems';
     G.bossActive = true; G.bossBar = true;
     const z = G.zone;
     if (z.roots) { z.roots.disabled = true; z.roots.alpha = 0; }
-    z.colliders = z.colliders.filter(c => c.kind !== 'roots');
-    const en = makeEnemy('wearer', 1100, 700);
-    en.boss = true; en.hp = en.maxHp = 620 + (G.player.level - 1) * 48;
-    en.name = 'The Wearer';
-    G.enemies.push(en); G.boss = en;
+    if (z.colliders) z.colliders = z.colliders.filter(c => c.kind !== 'roots');
+    const a = makeEnemy('golem', 900, 700);
+    a.boss = true; a.hp = a.maxHp = 620 + (G.player.level - 1) * 48; a.name = 'Steam Golem';
+    const b = makeEnemy('golem', 1020, 760);
+    b.hp = b.maxHp = 240 + (G.player.level - 1) * 20; b.name = 'Steam Golem';
+    G.enemies.push(a, b); G.boss = a;
     E.shake(.6, 1); E.screenFlash(160, 220, 200, .35, 1); sfx('boss');
-    if (RES.UI) { RES.UI.cinema(true); }
-    toast('The Wearer is here. It has been practising your voice.', 'bad');
+    if (RES.UI) RES.UI.cinema(true);
+    stageQuest('mq', 6);
+    toast('The Steam Golems come down the casing stairs. Hold the room.', 'bad');
+    startBattle([a, b], { boss: true });
+  }
+
+  function tryAegis(t) {
+    if (G.flags.aegis_down) { toast('The alcove is empty. The hymn board still reads HYMN 9.', 'voice'); return; }
+    if (G.flags.mq_stage < 10) { toast('Something iron stands in the alcove. It has not decided about you yet.', 'voice'); return; }
+    startAegis();
+  }
+
+  function startAegis() {
+    if (G.bossActive || G.battle) return;
+    G.flags.boss_kind = 'aegis';
+    G.bossActive = true; G.bossBar = true;
+    const en = makeEnemy('golem', C.AEGIS.pos[0], C.AEGIS.pos[1] + 40);
+    en.boss = true; en.hp = en.maxHp = 560 + (G.player.level - 1) * 40; en.name = 'The Aegis Sentinel';
+    G.enemies.push(en); G.boss = en;
+    stageQuest('mq', 10);
+    E.shake(.5, .8); E.screenFlash(200, 210, 255, .3, .9); sfx('boss');
+    if (RES.UI) RES.UI.cinema(true);
+    toast('DEFEND THE SINGERS. The Aegis stands up out of its alcove.', 'bad');
     startBattle([en], { boss: true });
   }
 
+  function takePress(t) {
+    if (G.flags.press_taken) { toast('The Tuning Room shelf is empty.', 'voice'); return; }
+    if (G.flags.mq_stage < 11) { toast('The Malting is not open to you yet.', 'bad'); return; }
+    G.flags.press_taken = 1;
+    giveItem('press741', 1);
+    t.disabled = true;
+    stageQuest('mq', 12);
+    openStory('malting');
+    save();
+  }
+
+  function tryWeaver(t) {
+    if (G.flags.weaver_down) { toast('The loom chamber is still. The shroud is cut.', 'voice'); return; }
+    if (G.flags.mq_stage < 12 || !G.flags.press_taken) { toast('The stair is choked with thread. The press may have something to say to it.', 'bad'); return; }
+    if (!G.flags.catacombs_seen) {
+      G.flags.catacombs_seen = 1;
+      openStory('catacombs');
+      return;
+    }
+    startWeaver();
+  }
+
+  function startWeaver() {
+    if (G.bossActive || G.battle) return;
+    G.flags.boss_kind = 'weaver';
+    G.bossActive = true; G.bossBar = true;
+    const en = makeEnemy('wearer', C.WEAVER.pos[0], C.WEAVER.pos[1] + 40);
+    en.boss = true; en.hp = en.maxHp = 700 + (G.player.level - 1) * 45; en.name = 'The Phantom Weaver';
+    G.enemies.push(en); G.boss = en;
+    stageQuest('mq', 12);
+    E.shake(.55, .9); E.screenFlash(170, 150, 220, .35, 1); sfx('boss');
+    if (RES.UI) RES.UI.cinema(true);
+    toast('The Weaver speaks in a voice you know. Do not answer it.', 'bad');
+    startBattle([en], { boss: true });
+  }
+
+  function takeSilk(t) {
+    const n = G.inv.liftsilk || 0;
+    if (n >= 3) { toast('You have all the lift-silk the tank will want.', 'voice'); return; }
+    if (G.flags.mq_stage < 14) { toast('The nest is cold. The weaverlings have not come back.', 'voice'); return; }
+    giveItem('liftsilk', 1);
+    toast('You cut a bolt of lift-silk from the nest. It is warm and very strong.', 'gold');
+    save();
+  }
+
+  function takeValve(t) {
+    if (G.flags.valve_taken) { toast('The cutter\'s tank is stripped.', 'voice'); return; }
+    if (G.flags.mq_stage < 14) { toast('The wreck is still burning. Come back when the smoke has thinned.', 'voice'); return; }
+    G.flags.valve_taken = 1;
+    giveItem('valve', 1);
+    t.disabled = true;
+    toast('You get the relief valve off the cutter\'s tank with your knife and some swearing. OK-CATALOGUE, stamped on the brass.', 'gold');
+    save();
+  }
+
+  function patchTank(t) {
+    if (G.flags.tank_patched) { toast('The number-three tank is patched. It holds.', 'voice'); return; }
+    if (!hasItem('liftsilk', 3) || !hasItem('valve')) { toast('The tank is holed. Tobiah needs three bolts of lift-silk and a brass relief valve.', 'bad'); return; }
+    takeItem('liftsilk', 3); takeItem('valve', 1);
+    G.flags.tank_patched = 1;
+    stageQuest('mq', 15);
+    toast('Tobiah closes the tank with weaverling silk and fits the Office relief valve. She will lift, in forty-mile hops.', 'gold');
+    sfx('banner'); E.screenFlash(180, 255, 230, .3, 1);
+    save();
+  }
+
+  function ringTombs(t) {
+    if (G.flags.mq_stage < 15) { toast('The tombs are silent. The Mausoleum is not ready for you.', 'voice'); return; }
+    if (G.flags.choir_open) { toast('The bronze choir door stands open.', 'voice'); return; }
+    G.flags.tombs_rung = (G.flags.tombs_rung || 0) + 1;
+    const n = G.flags.tombs_rung;
+    const notes = ['The highest tomb answers: one clear note.', 'The second answers a third below it.', 'The third answers a fifth below that.', 'The lowest tomb answers, and the bronze choir door opens.'];
+    toast(notes[Math.min(n - 1, 3)], n === 4 ? 'gold' : 'voice');
+    sfx('song', 'root'); E.shockwave(t.x, t.y, 10, 120, '#c0a6ff', .8, 3);
+    if (n >= 4) {
+      G.flags.choir_open = 1;
+      stageQuest('mq', 16);
+      setTimeout(() => openStory('mausoleum'), 700);
+    }
+    save();
+  }
+
+  function startWearer() {
+    if (G.bossActive || G.battle) return;
+    if (G.zoneKey !== C.WEARER.zone) { toast('The Wearer is at the ring of lamps, north of the tombs.', 'bad'); return; }
+    G.flags.boss_kind = 'wearer';
+    G.bossActive = true; G.bossBar = true;
+    const en = makeEnemy('wearer', C.WEARER.pos[0], C.WEARER.pos[1]);
+    en.boss = true; en.hp = en.maxHp = 880 + (G.player.level - 1) * 55; en.name = 'The Wearer';
+    G.enemies.push(en); G.boss = en;
+    E.shake(.6, 1); E.screenFlash(160, 220, 200, .35, 1); sfx('boss');
+    if (RES.UI) RES.UI.cinema(true);
+    toast('The Wearer is here. It has been practising your voice.', 'bad');
+    startBattle([en], { boss: true, ally: 'lyra' });
+  }
+
+  function startPart3() {
+    if (G.flags.part3) return;
+    G.flags.part3 = 1; G.flags.greening = 1; G.flags.escaped = 1;
+    G.campLineIndex = 0;
+    G.flags.grove_open = 1; G.flags.sideq_closed = 1;
+    G.flags.tomas_closed = 1; G.flags.bees_closed = 1; G.flags.reed_closed = 1;
+    if (G.quests.tomas && !G.quests.tomas.done) finishQuest('tomas');
+    if (G.quests.bees && !G.quests.bees.done) finishQuest('bees');
+    if (G.quests.reed && !G.quests.reed.done) finishQuest('reed');
+    if (!G.unlocked.includes('grove')) G.unlocked.push('grove');
+    stageQuest('mq', 9);
+    travel('grove', 260, 2240);
+    setTimeout(() => openStory('part3Arrival'), 900);
+  }
+
+  function startPart4() {
+    if (G.flags.part4) return;
+    G.flags.part4 = 1;
+    G.campLineIndex = 0;
+    stageQuest('mq', 13);
+    G.companion = null;
+    travel('deepwoods', 1300, 2020);
+    setTimeout(() => openStory('part4Arrival'), 900);
+  }
+
   function endGame(key) {
-    const end = C.ENDINGS[key] || C.ENDINGS.save;
+    const base = C.ENDINGS[key] || C.ENDINGS.save;
+    const end = Object.assign({}, base, { paras: (base.paras || []).slice() });
+    const remembered = [];
+    if (G.flags.sang_fifth) remembered.push('You sang the falling fifth with Lyra in the casing.');
+    if (G.flags.aldric_names) remembered.push('You spent Aldric\'s sixty seconds on the names of the men below.');
+    if (G.flags.press_taken) remembered.push('You carried the Office hand-press out of the Malting.');
+    if (G.flags.choir_open) remembered.push('You rang all four Cantors\' tombs yourself.');
+    const sideDone = ['reed', 'tomas', 'bees'].filter(id => G.quests[id] && G.quests[id].done);
+    if (sideDone.length) remembered.push('Before the Greening you kept ' + sideDone.map(id => C.QUESTS[id].title).join(', ') + '.');
+    if (remembered.length) end.paras.push('What the Reach will remember: ' + remembered.join(' '));
     G.mode = 'ending'; G.flags.ended = key;
     if (G.quests.mq) G.quests.mq.done = true;
     save();
@@ -1129,7 +1599,7 @@ RES.GAME = (function () {
 
   // ---------------------------------------------------------------- camera & actors
   function cameraUpdate(dt) {
-    if (G.mode === 'battle' && G.battle) {
+    if (G.mode === 'battle' && G.battle && !G.battle.viewOnly) {
       const b = G.battle;
       let cx = 0, cy = 0, n = 0;
       for (const c of b.all) { cx += c.pos.x; cy += c.pos.y; n++; }
@@ -1147,8 +1617,10 @@ RES.GAME = (function () {
     if (!G.player) return;
     if (G.mode === 'dialogue' || G.mode === 'menu') return;
     const p = G.player;
-    const aimLead = 0;
-    let tx = p.x + G.aim.x * 18, ty = p.y - 30 + G.aim.y * 12;
+    // A little forward lead gives the camera somewhere to go, and
+    // lets the player see into the direction they are travelling.
+    let tx = p.x + G.aim.x * 30 + (p.mvx || 0) * .10;
+    let ty = p.y - 30 + G.aim.y * 14 + (p.mvy || 0) * .06;
     if (G.lockTarget && !G.lockTarget.dead) { tx = lerp(p.x, G.lockTarget.x, .35); ty = lerp(p.y, G.lockTarget.y, .35) - 40; }
     if (G.boss && !G.boss.dead) { tx = lerp(p.x, G.boss.x, .22); ty = lerp(p.y, G.boss.y, .2) - 30; }
     E.cameraTo(tx, ty, G.lockTarget ? 1.08 : 1.02);
@@ -1178,14 +1650,23 @@ RES.GAME = (function () {
     if (p.hitstun > 0) { p.hitstun -= dt; return; }
     // dodge
     if (p.dodging > 0) {
-      p.dodging -= dt;
+      p.dodging = Math.max(0, p.dodging - dt);
       const sp = 430 * (G.skills.h_nine ? 1.1 : 1);
       const nx = p.x + p.dodgeDir[0] * sp * dt, ny = p.y + p.dodgeDir[1] * sp * dt;
       const c = W.collide(G.zone, nx, ny, p.radius); p.x = c.x; p.y = c.y;
-      if (Math.random() < .4) E.dust(p.x, p.y, 1);
+      p.mvx = 0; p.mvy = 0;
+      if (Math.random() < .45) E.dust(p.x, p.y, 1);
+      if (Math.random() < .35) E.addParticle({ x: p.x - p.dodgeDir[0] * 9, y: p.y - 28 + rand(-8, 8), vx: -p.dodgeDir[0] * 80, vy: rand(-10, 10), life: .22, max: .22, size: 1.8, col: 'rgba(220,230,235,.45)', type: 'streak', glow: true, drag: .03 });
       return;
     }
-    // input movement
+    // the opening step of a swing: short, committed, and collisions still hold
+    if (p.lungeT > 0) {
+      p.lungeT = Math.max(0, p.lungeT - dt);
+      const nx = p.x + p.lungeX * p.lungeSp * dt, ny = p.y + p.lungeY * p.lungeSp * dt;
+      const c = W.collide(G.zone, nx, ny, p.radius); p.x = c.x; p.y = c.y;
+      if (Math.random() < .35) E.dust(p.x, p.y, 1, 'rgba(190,170,130,.35)');
+    }
+    // input movement: a little weight on the start and stop
     const inp = G.input;
     let mx = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
     let my = (inp.down ? 1 : 0) - (inp.up ? 1 : 0);
@@ -1193,26 +1674,44 @@ RES.GAME = (function () {
     const moving = len > 0;
     let sp = 172 * (C.CALLINGS[p.callingId] ? C.CALLINGS[p.callingId].speed : 1) * (G.skills.h_step ? 1.15 : 1);
     if (p.guarding) sp *= .45;
-    if (p.action) sp *= p.action === 'cast' ? .18 : .5;
+    if (p.action) sp *= p.action === 'cast' ? .18 : .28;
     const water = W.waterAt(G.zone, p.x, p.y);
     sp *= water;
+    p.mvx = p.mvx || 0; p.mvy = p.mvy || 0;
     if (moving) {
       mx /= len; my /= len;
-      const nx = p.x + mx * sp * dt, ny = p.y + my * sp * dt;
+      p.mvx = approach(p.mvx, mx * sp, 1500 * dt);
+      p.mvy = approach(p.mvy, my * sp, 1500 * dt);
+    } else {
+      p.mvx = approach(p.mvx, 0, 2100 * dt);
+      p.mvy = approach(p.mvy, 0, 2100 * dt);
+    }
+    const vlen = Math.hypot(p.mvx, p.mvy);
+    if (vlen > 1) {
+      const nx = p.x + p.mvx * dt, ny = p.y + p.mvy * dt;
       const c = W.collide(G.zone, nx, ny, p.radius);
-      if (Math.abs(c.x - nx) > .1 || Math.abs(c.y - ny) > .1) { /* bumped */ }
       p.x = c.x; p.y = c.y;
-      p.phase += dt * (sp / 18);
-      p.speed = sp;
+      p.phase += dt * (vlen / 18);
+      p.speed = vlen;
       if (water < 1 && Math.random() < dt * 8) E.addParticle({ x: p.x + rand(-8, 8), y: p.y - 2, vx: rand(-30, 30), vy: rand(-30, -5), life: .5, max: .5, size: 2, col: 'rgba(180,230,220,.6)', type: 'dot', grav: 60 });
-    } else p.speed = 0;
-    // aim + facing
+    } else { p.speed = 0; p.mvx = 0; p.mvy = 0; }
+    // aim + facing: collision and aim stay exact, the paper turn eases
     const ang = aimAngle();
-    G.aim.x = Math.cos(ang); G.aim.y = Math.sin(ang);
-    p.fx = Math.cos(ang); p.fy = Math.sin(ang);
+    const tfx = Math.cos(ang), tfy = Math.sin(ang);
+    G.aim.x = tfx; G.aim.y = tfy;
+    const turn = Math.min(1, dt * 18);
+    const oldfx = p.vfx == null ? tfx : p.vfx, oldfy = p.vfy == null ? tfy : p.vfy;
+    p.vfx = oldfx + (tfx - oldfx) * turn;
+    p.vfy = oldfy + (tfy - oldfy) * turn;
+    const fl = Math.hypot(p.vfx, p.vfy);
+    if (fl < .01) { p.vfx = tfx; p.vfy = tfy; }
+    else { p.vfx /= fl; p.vfy /= fl; }
+    p.fx = tfx; p.fy = tfy;
     // guard held
+    const wasGuarding = p.guarding;
     p.guarding = !!inp.guard && p.stamina > 0 && !p.action;
-    if (p.guarding) { p.stamina -= 6 * dt; p.staminaDelay = .4; }
+    if (p.guarding && !wasGuarding) { p.guardHeavyUsed = 0; p.loadBearingUsed = 0; }
+    if (p.guarding) { p.stamina -= (G.skills.b_guard ? 3.9 : 6) * dt; p.staminaDelay = .4; }
     // footsteps
     if (p.speed > 20) {
       p.stepT = (p.stepT || 0) + dt;
@@ -1226,22 +1725,29 @@ RES.GAME = (function () {
   function startDodge() {
     const p = G.player;
     if (!p || p.dead || p.action || p.dodging > 0) return;
-    const cost = G.skills.h_nine ? 16 : 23;
+    let cost = G.skills.h_nine ? 16 : 23;
+    if (p.callingId === 'corsair') cost *= .75;
     if (p.stamina < cost) { toast('Not enough breath to roll.', 'bad'); return; }
     p.stamina -= cost; p.staminaDelay = .7;
+    if (p.callingId === 'corsair') {
+      if (!p.pistolLoaded) toast('Quick Hands — the pistol is loaded.', 'voice');
+      p.pistolLoaded = 1;
+    }
     let mx = (G.input.right ? 1 : 0) - (G.input.left ? 1 : 0);
     let my = (G.input.down ? 1 : 0) - (G.input.up ? 1 : 0);
     if (!mx && !my) { mx = G.aim.x; my = G.aim.y; }
     const l = Math.hypot(mx, my) || 1;
     p.dodgeDir = [mx / l, my / l]; p.dodging = .30; p.parryT = 0;
     p.fx = p.dodgeDir[0]; p.fy = p.dodgeDir[1];
+    p.vfx = p.dodgeDir[0]; p.vfy = p.dodgeDir[1];
+    p.mvx = 0; p.mvy = 0;
     sfx('swing'); E.dust(p.x, p.y, 6);
   }
 
   function setGuard(v) {
     const p = G.player;
     if (!p || p.dead) return;
-    if (v && !p.guarding) { p.parryT = .2; p.guarding = true; sfx('ui'); }
+    if (v && !p.guarding) { p.parryT = .2; p.guarding = true; p.guardHeavyUsed = 0; p.loadBearingUsed = 0; sfx('ui'); }
     if (!v) p.guarding = false;
   }
 
@@ -1294,17 +1800,30 @@ RES.GAME = (function () {
   //  close, y-sorted stage. Party, songs, items, guard, flee, boss.
   // ================================================================
   const BATTLE_LAYOUT = {
-    party: [[94, 22], [148, -42]],
+    party: [[94, 22], [148, -42], [198, 8]],
     enemy: [[-96, 14], [-152, -50], [-62, -82], [-158, 74]],
   };
   // Battles are staged on open ground, not wherever a doorway happens to be.
   const BATTLE_STAGE = {
     oakhaven: [1500, 1870], reach: [1900, 1510], depot: [800, 600], grove: [1600, 1320], deepgrove: [1200, 1100],
+    rootvault: [900, 800], deepwoods: [1300, 1500], mausoleum: [900, 700],
   };
   const ABILITY = {
-    blade: ['glass_cut', 'Glass Cut'], cantor: ['tending_chorus', 'Tending Chorus'], corsair: ['dissonant_slash', 'Riposte'],
-    archivist: ['dissonant_slash', 'Read the Name'], penitent: ['dissonant_slash', 'Glass-Fire'], quarry: ['dissonant_slash', 'Quarry Blow'],
+    blade: ['glass_cut', 'Glass Cut'], cantor: ['tending_chorus', 'Tending Chorus'], corsair: ['riposte', 'Riposte'],
+    archivist: ['read_name', 'Read the Name'], penitent: ['glass_fire', 'Glass-Fire'], quarry: ['quarry_blow', 'Quarry Blow'],
   };
+  // Provisional M3.1 costs: a voice price out of the battle pool plus turns of
+  // rest. These are contract values, not a damage-tuning pass.
+  const ABILITY_COST = {
+    glass_cut: { voice: 9, cd: 2 }, tending_chorus: { voice: 14, cd: 3 }, riposte: { voice: 8, cd: 2 },
+    read_name: { voice: 10, cd: 3 }, glass_fire: { voice: 12, cd: 3 }, quarry_blow: { voice: 8, cd: 3 },
+    dissonant_slash: { voice: 6, cd: 2 },
+  };
+  function abilityState(a) {
+    const cost = ABILITY_COST[a && a.ability] || { voice: 0, cd: 0 };
+    const cd = (a && a.abilityCd) || 0;
+    return { voice: cost.voice, cd, ready: cd <= 0 && (a.voice || 0) >= cost.voice };
+  }
 
   function makePartyMember() {
     const p = G.player;
@@ -1315,9 +1834,10 @@ RES.GAME = (function () {
       look: p.look, weapon: p.weapon, level: p.level,
       hp: Math.max(0, p.hp), maxHp: p.maxHp, voice: p.voice, maxVoice: p.maxVoice,
       atk: Math.round(weaponDef().dmg * 1.35 + p.level * 2.4),
-      def: armorDef().def || 0, spd: Math.round(86 + (call.speed || 1) * 24),
+      def: (armorDef().def || 0) + offhandDef(), spd: Math.round(86 + (call.speed || 1) * 24),
       alive: p.hp > 0, guard: 0, ward: 0, hurtT: 0,
       songs: Object.keys(SONGS).filter(songUnlocked), ability: ab[0], abilityName: ab[1],
+      calling: p.callingId, abilityCd: 0, lightHits: 0, pistolLoaded: p.callingId === 'corsair' ? 1 : 0,
       pos: { x: p.x + BATTLE_LAYOUT.party[0][0], y: p.y + BATTLE_LAYOUT.party[0][1], bx: p.x + BATTLE_LAYOUT.party[0][0], by: p.y + BATTLE_LAYOUT.party[0][1] },
       height: 96, seed: 1,
     };
@@ -1343,10 +1863,46 @@ RES.GAME = (function () {
         pos: { x: p.x + pl[0], y: p.y + pl[1], bx: p.x + pl[0], by: p.y + pl[1] }, height: 96, seed: 3,
       });
     }
+    if (o.ally === 'lyra') {
+      const lyra = C.NPCS.lyra;
+      const pl = BATTLE_LAYOUT.party[Math.min(party.length, BATTLE_LAYOUT.party.length - 1)];
+      party.push({
+        side: 'party', id: 'p_lyra', role: 'ally', isLyra: true, name: 'Lyra Ashgrove', look: lyra.look, weapon: 'knife',
+        level: p.level, hp: 130, maxHp: 130, voice: 90, maxVoice: 90,
+        atk: Math.round(15 + p.level * 2), def: 6, spd: 102, alive: true, guard: 0, ward: 0, hurtT: 0,
+        songs: [], ability: 'tending_chorus', abilityName: 'Coda',
+        pos: { x: p.x + pl[0], y: p.y + pl[1], bx: p.x + pl[0], by: p.y + pl[1] }, height: 96, seed: 4,
+      });
+    }
+    // The guest's traveller is a real party member while linked. The host
+    // resolves the line; the guest chooses their own commands over res.cmd.
+    if (G.net.role === 'host' && RES.NET && RES.NET.connected && RES.NET.connected() && G.net.guestActor) {
+      const ga = G.net.guestActor;
+      const gCall = (RES.NET.guestCalling && RES.NET.guestCalling()) || ga.calling || 'blade';
+      const gab = ABILITY[gCall] || ABILITY.blade;
+      const vit = (RES.NET.guestVitals && RES.NET.guestVitals()) || { hp: ga.hp, maxHp: ga.maxHp, voice: ga.voice, maxVoice: ga.maxVoice };
+      const gLvl = (RES.NET.guestLevel && RES.NET.guestLevel()) || ga.level || 1;
+      if (vit.hp > 0) {
+        party.push({
+          side: 'party', id: 'p_guest', role: 'guest', isGuest: true, name: ga.name || 'Traveller',
+          look: ga.look, weapon: ga.weapon, level: gLvl,
+          hp: Math.max(1, Math.round(vit.hp)), maxHp: Math.max(1, Math.round(vit.maxHp || 100)),
+          voice: Math.round(vit.voice == null ? 40 : vit.voice), maxVoice: Math.max(1, Math.round(vit.maxVoice || 40)),
+          atk: Math.round(15 + gLvl * 2.3), def: 4, spd: Math.round(96 + gLvl),
+          alive: true, guard: 0, ward: 0, hurtT: 0,
+          songs: (RES.NET.guestSongs && RES.NET.guestSongs()) || [], ability: gab[0], abilityName: gab[1],
+          calling: gCall, abilityCd: 0, lightHits: 0, pistolLoaded: gCall === 'corsair' ? 1 : 0,
+          pos: { x: p.x, y: p.y, bx: p.x, by: p.y }, height: 96, seed: 6,
+        });
+      }
+    }
     const foes = group.map((en, i) => {
       const d = C.ENEMIES[en.type] || C.ENEMIES.hound;
       const lay = BATTLE_LAYOUT.enemy[i % BATTLE_LAYOUT.enemy.length];
-      const hp = en.boss ? Math.min(en.maxHp, 500 + p.level * 42) : en.hp;
+      // Bosses keep their own authored, level-scaled pool. The old
+      // min(maxHp, 500 + level * 42) cap flattened every boss to 542 HP at
+      // level 1, so the authored 560-880 differences never reached battle.
+      const hp = en.boss ? en.maxHp : en.hp;
       return {
         side: 'enemy', id: 'f' + i, name: en.name || d.name, type: en.type, look: d.look, scale: en.scale || 1,
         hp, maxHp: hp, atk: Math.round(d.dmg * (en.boss ? 1.25 : 1)), def: Math.round(d.poise * .16),
@@ -1366,7 +1922,7 @@ RES.GAME = (function () {
     });
     G.battle = {
       party, foes, all: party.concat(foes), round: 1, queue: [], turn: 0, phase: 'intro', t: 0,
-      active: null, anim: null, log: [], pending: null, boss, encounter: group, result: null,
+      active: null, anim: null, log: [], pending: null, boss, bossZone: G.zoneKey, bossKind: G.flags.boss_kind || '', bossPhase: '', encounter: group, result: null,
       saved: { x: p.x, y: p.y, zone: G.zoneKey }, stage, started: Date.now(), notice: '',
     };
     G.mode = 'battle'; G.lockTarget = null; G.encounterCd = 2;
@@ -1374,12 +1930,15 @@ RES.GAME = (function () {
     if (G.companion) { G.companion.action = ''; G.companion.speed = 0; }
     rollBattleQueue(G.battle);
     E.audio.init();
+    E.audio.setBattle(true);
     E.screenFlash(255, 236, 196, .18, .7);
     E.shake(boss ? .45 : .18, boss ? .8 : .35);
     E.cameraTo(stage[0] + 8, stage[1] - 42, (E.view && E.view.cssW < 720) ? .92 : 1.26, true);
-    sfx(boss ? 'boss' : 'tell');
-    G.battle.log.push(boss ? 'The Wearer turns toward you. It has been practising.' : 'Cacophony. The air goes tight and bright.');
+    if (!boss) sfx('tell');
+    const bossName = boss ? (group.find(e => e.boss) || {}).name || 'The Wearer' : '';
+    G.battle.log.push(boss ? bossName + ' turns toward you. The room is holding its breath.' : 'Cacophony. The air goes tight and bright.');
     G.battle.log.push('Round 1 — choose your opening.');
+    if (p.callingId === 'archivist') ledgerLore(G.battle);
     if (RES.UI) { RES.UI.battleStart(G.battle); RES.UI.refreshHUD(); }
     return true;
   }
@@ -1390,12 +1949,58 @@ RES.GAME = (function () {
     b.queue = alive; b.turn = 0;
   }
 
+  // A Clerk reads the line before it moves. The foretell is preview-only, so it
+  // must not advance a boss phase or spend the enemy's target roll.
+  function ledgerLore(b) {
+    if (!G.flags) return;
+    for (const f of b.foes) {
+      const key = 'ledger_' + f.type;
+      if (G.flags[key]) continue;
+      G.flags[key] = 1;
+      const d = C.ENEMIES[f.type];
+      if (d && d.desc) b.log.push('The Ledger: ' + f.name + ' — ' + d.desc);
+    }
+    if (b.log.length > 8) b.log.length = 8;
+  }
+
+  function ledgerPreview(b) {
+    if (b.ledgerRound === b.round) return;
+    b.ledgerRound = b.round;
+    const foes = b.foes.filter(f => f.alive);
+    for (const f of foes) f.intentForetell = enemyActionFor(f, b, true).foretell;
+    const first = foes[0];
+    if (first) b.log.unshift('The Ledger: ' + first.name + ' will ' + first.intentForetell + '.');
+    if (b.log.length > 8) b.log.length = 8;
+  }
+
+  // Glass-fire burns at the top of the round, once per round, on both bosses
+  // and ordinary foes. It is damage over time, not a damage-number change.
+  function tickBurns(b) {
+    if (b.burnRound === b.round) return false;
+    b.burnRound = b.round;
+    for (const f of b.foes) {
+      if (!f.alive || !(f.burnTurns > 0)) continue;
+      f.burnTurns--;
+      battleDamage(f, f.burnDmg || 3, false);
+      b.log.unshift('Glass-fire burns ' + f.name + '.');
+    }
+    if (!b.foes.some(f => f.alive)) { battleVictory(b); return true; }
+    return false;
+  }
+
   function beginBattleTurn(b) {
     if (!b || b.phase === 'victory' || b.phase === 'defeat' || b.phase === 'fled') return;
     if (!b.all.some(c => c.alive)) return;
     let guard = 0;
     while (guard++ < 12) {
-      if (b.turn >= b.queue.length) { b.round++; b.queue = b.queue.filter(c => c.alive); if (!b.queue.length) rollBattleQueue(b); else { b.queue = b.all.filter(c => c.alive); b.queue.sort((a, c) => c.spd - a.spd); b.turn = 0; } b.log.push('Round ' + b.round + '.'); }
+      if (b.turn >= b.queue.length) {
+        b.round++;
+        if (tickBurns(b)) return;
+        b.queue = b.queue.filter(c => c.alive);
+        if (!b.queue.length) rollBattleQueue(b);
+        else { b.queue = b.all.filter(c => c.alive); b.queue.sort((a, c) => c.spd - a.spd); b.turn = 0; }
+        b.log.push('Round ' + b.round + '.');
+      }
       if (b.turn >= b.queue.length) { b.turn = 0; continue; }
       const a = b.queue[b.turn];
       if (a && a.alive) { b.active = a; a.guard = Math.max(0, a.guard || 0); a.ward = Math.max(0, (a.ward || 0) - 1); break; }
@@ -1404,9 +2009,20 @@ RES.GAME = (function () {
     if (!b.active || !b.active.alive) return;
     b.active.guard = 0;
     b.active.hurtT = 0;
+    if (b.active.stagger > 0) {
+      b.active.stagger = Math.max(0, b.active.stagger - 1);
+      b.phase = 'stagger'; b.t = 0;
+      b.notice = b.active.name + ' is staggered and loses the turn.';
+      b.log.unshift(b.notice);
+      if (b.log.length > 8) b.log.length = 8;
+      if (RES.UI) RES.UI.battleRefresh();
+      return;
+    }
     if (b.active.side === 'party') {
-      b.phase = 'command'; b.t = 0; b.pending = null;
-      b.notice = b.active.isPlayer ? 'Your turn.' : b.active.name + '\'s turn.';
+      b.active.abilityCd = Math.max(0, (b.active.abilityCd || 0) - 1);
+      b.phase = 'command'; b.t = 0; b.pending = null; b.guestWaitT = 0;
+      b.notice = b.active.isPlayer ? 'Your turn.' : b.active.isGuest ? 'Waiting for ' + b.active.name + '.' : b.active.name + '\'s turn.';
+      if (b.active.isPlayer && b.active.calling === 'archivist') ledgerPreview(b);
       if (RES.UI) RES.UI.battleCommand(b.active);
     } else {
       b.phase = 'think'; b.t = 0; b.active.action = enemyActionFor(b.active, b);
@@ -1415,11 +2031,65 @@ RES.GAME = (function () {
     }
   }
 
-  function enemyActionFor(c, b) {
+  function spawnWeaverThreads(b) {
+    const source = b.foes.find(f => f.boss);
+    if (!source) return;
+    for (let i = 0; i < 2; i++) {
+      const id = 'thread' + i;
+      if (b.all.some(c => c.id === id)) continue;
+      const thread = {
+        side: 'enemy', id, name: 'Hollow Thread', type: 'quiet', look: C.ENEMIES.quiet.look, scale: .72,
+        hp: 90, maxHp: 90, atk: 12, def: 4, spd: 92, alive: true, guard: 0, ward: 0, hurtT: 0,
+        seed: 80 + i, boss: false, thread: true, phase2: false, intent: null,
+        pos: { x: source.pos.x + (i ? 74 : -74), y: source.pos.y + 18, bx: source.pos.x + (i ? 74 : -74), by: source.pos.y + 18 },
+        height: C.ENEMIES.quiet.height,
+      };
+      b.foes.push(thread); b.all.push(thread); b.queue.push(thread);
+    }
+    source.bossShield = 1;
+    b.log.unshift('The loom casts two Hollow threads and wraps the Weaver in them. Cut both before the voices answer.');
+    if (RES.UI) RES.UI.battleRefresh();
+  }
+
+  function enemyActionFor(c, b, preview) {
     const alive = b.party.filter(p => p.alive);
-    const target = alive[(Math.random() * alive.length) | 0] || b.party[0];
+    const target = preview ? (alive.find(p => p.isPlayer) || alive[0] || b.party[0]) : (alive[(Math.random() * alive.length) | 0] || b.party[0]);
     const act = { kind: 'enemy', target, aoe: false, mult: 1, drain: 0, label: 'strikes', foretell: 'gathering itself' };
-    if (c.type === 'golem') { act.label = 'vents a wall of steam'; act.foretell = 'building pressure'; act.aoe = true; act.mult = .78; }
+    if (c.boss && !preview) {
+      const kind = b.bossKind;
+      const hpFrac = c.hp / c.maxHp;
+      if (kind === 'golems' && !b.bossPhase && hpFrac <= .65) {
+        b.bossPhase = 'steam'; c.bossShield = 1;
+        b.log.unshift('The casing vents. The golems lock shoulders in the steam — guard through it, or sing the fifth into the vent.');
+      } else if (kind === 'aegis' && !b.bossPhase && hpFrac <= .6) {
+        b.bossPhase = 'hymn'; c.bossShield = 1;
+        b.log.unshift('The Aegis opens its chest. Hymn 9 fills the cloister — answer it with the Root Note, or break yourself on the guard.');
+      } else if (kind === 'weaver' && !b.bossPhase && hpFrac <= .65) {
+        b.bossPhase = 'threads';
+        spawnWeaverThreads(b);
+      } else if (kind === 'wearer' && !b.bossPhase && hpFrac <= .55) {
+        b.bossPhase = 'second-voice'; c.phase2 = true;
+        b.log.unshift('The Wearer finds Lyra\'s line. The second voice begins — keep the coda alive.');
+      }
+    }
+    if (b.bossKind === 'golems' && c.type === 'golem') {
+      act.label = b.bossPhase === 'steam' ? 'vents the casing through the guard' : 'vents a wall of steam';
+      act.foretell = 'building pressure'; act.aoe = true; act.mult = b.bossPhase === 'steam' ? .9 : .78;
+    } else if (b.bossKind === 'aegis' && c.boss) {
+      act.label = b.bossPhase === 'hymn' ? 'holds Hymn 9 against the room' : 'brings the bell down';
+      act.foretell = b.bossPhase === 'hymn' ? 'holding the hymn' : 'raising the bell';
+      act.aoe = b.bossPhase === 'hymn'; act.mult = b.bossPhase === 'hymn' ? .85 : 1.15;
+    } else if (b.bossKind === 'weaver' && c.boss) {
+      act.label = b.bossPhase === 'threads' ? 'pulls the threads tight' : 'speaks in a voice you know';
+      act.foretell = b.bossPhase === 'threads' ? 'drawing the threads' : 'listening for an answer';
+      act.aoe = b.bossPhase === 'threads'; act.mult = b.bossPhase === 'threads' ? .8 : 1.05;
+    } else if (b.bossKind === 'wearer' && c.boss) {
+      const lyra = b.party.find(p => p.isLyra && p.alive);
+      if (b.bossPhase === 'second-voice' && lyra && b.round % 2 === 0) {
+        act.target = lyra; act.label = 'sings the second voice through Lyra'; act.foretell = 'turning toward the coda'; act.mult = 1.05; act.drain = 16;
+      } else if (b.round % 3 === 0) { act.aoe = true; act.mult = .95; act.label = 'sings the whole octave at once'; }
+      else act.mult = 1.15;
+    } else if (c.type === 'golem') { act.label = 'vents a wall of steam'; act.foretell = 'building pressure'; act.aoe = true; act.mult = .78; }
     else if (c.type === 'proctor') { act.label = 'reads a name aloud'; act.foretell = 'reading from the mask'; act.mult = 1.15; }
     else if (c.type === 'quiet') { act.label = 'takes the air out of the room'; act.foretell = 'swallowing sound'; act.mult = .7; act.drain = 12; }
     else if (c.type === 'swarm') { act.label = 'strips the sound away'; act.foretell = 'gathering in a cloud'; act.aoe = true; act.mult = .5; }
@@ -1427,7 +2097,7 @@ RES.GAME = (function () {
     else if (c.type === 'hound') { act.label = 'lunges low'; act.foretell = 'gathering to leap'; act.mult = 1.2; }
     else if (c.type === 'wearer') {
       act.label = 'speaks in your voice'; act.foretell = 'listening for an answer';
-      if (!c.phase2 && c.hp / c.maxHp < .55) { c.phase2 = true; act.aoe = true; act.mult = 1.1; act.label = 'sheds its borrowed chorus'; }
+      if (!preview && !c.phase2 && c.hp / c.maxHp < .55) { c.phase2 = true; act.aoe = true; act.mult = 1.1; act.label = 'sheds its borrowed chorus'; }
       else if (b.round % 3 === 0) { act.aoe = true; act.mult = .95; act.label = 'sings the whole octave at once'; }
       else act.mult = 1.15;
     }
@@ -1436,8 +2106,10 @@ RES.GAME = (function () {
 
   function battleAction(actor, action) {
     const b = G.battle; if (!b) return;
-    b.anim = { actor, action, t: 0, dur: action.kind === 'guard' ? .6 : action.kind === 'flee' ? .65 : 1.0, hit: .38, hitDone: false };
+    const drive = action.kind === 'attack' || action.kind === 'ability' || action.kind === 'enemy';
+    b.anim = { actor, action, t: 0, dur: action.kind === 'guard' ? .6 : action.kind === 'flee' ? .65 : 1.0, hit: action.kind === 'attack' ? .34 : .38, hitDone: false, freeze: 0 };
     b.phase = 'anim'; b.t = 0; b.pending = null;
+    if (drive) E.dust(actor.pos.x, actor.pos.y - 4, 4, 'rgba(190,170,130,.4)');
     const target = action.target ? action.target.name : (action.aoe ? 'the party' : '');
     if (action.kind === 'guard') b.log.push(actor.name + ' sets their guard.');
     else if (action.kind === 'flee') b.log.push(actor.name + ' breaks for the open ground.');
@@ -1457,7 +2129,9 @@ RES.GAME = (function () {
   }
 
   function battleCommand(kind) {
+    if (G.net.role === 'guest' && G.battle && G.battle.viewOnly) { guestBattleCommand(kind); return; }
     const b = G.battle; if (!b || b.phase !== 'command' || !b.active) return;
+    if (b.active.isGuest) return;
     const a = b.active;
     if (kind === 'attack') { b.pending = { kind: 'attack' }; b.notice = 'Choose a target.'; if (RES.UI) RES.UI.battleTargeting(); return; }
     if (kind === 'guard') { battleAction(a, { kind: 'guard' }); return; }
@@ -1466,17 +2140,24 @@ RES.GAME = (function () {
     if (kind === 'item') { b.pending = { kind: 'itemMenu' }; if (RES.UI) RES.UI.battleItemMenu(); return; }
     if (kind === 'ability') {
       if (!a.ability) return;
-      if (a.ability === 'dissonant_slash') { b.pending = { kind: 'ability' }; b.notice = 'Choose a target.'; if (RES.UI) RES.UI.battleTargeting(); }
-      else battleAction(a, { kind: 'ability' });
+      const st = abilityState(a);
+      if (!st.ready) {
+        b.notice = st.cd > 0 ? (a.abilityName || 'That art') + ' is still sounding (' + st.cd + ').' : 'Not enough voice.';
+        if (RES.UI) { RES.UI.battleCommand(a); RES.UI.battleRefresh(); }
+        return;
+      }
+      if (a.ability === 'tending_chorus') battleAction(a, { kind: 'ability' });
+      else { b.pending = { kind: 'ability' }; b.notice = 'Choose a target.'; if (RES.UI) RES.UI.battleTargeting(); }
       return;
     }
   }
 
   function battleSong(id) {
-    const b = G.battle; if (!b || b.phase !== 'command' || !b.active) return;
+    if (G.net.role === 'guest' && G.battle && G.battle.viewOnly) { guestBattleSong(id); return; }
+    const b = G.battle; if (!b || b.phase !== 'command' || !b.active || b.active.isGuest) return;
     const a = b.active, s = SONGS[id];
     if (!s || !a.songs.includes(id)) return;
-    const cost = Math.round(s.cost * (G.skills.s_breath ? .8 : 1) * (G.equip.charm === 'fork_charm' ? .9 : 1));
+    const cost = Math.round(s.cost * (G.skills.s_breath ? .8 : 1) * (G.equip.charm === 'fork_charm' ? .9 : 1) * (a.calling === 'cantor' ? .8 : 1));
     if (a.voice < cost) { b.notice = 'Not enough voice.'; if (RES.UI) RES.UI.battleRefresh(); return; }
     a.voice -= cost;
     if (id === 'name') { b.pending = { kind: 'song', id }; b.notice = 'Choose a name to read.'; if (RES.UI) RES.UI.battleTargeting(); return; }
@@ -1484,7 +2165,8 @@ RES.GAME = (function () {
   }
 
   function battleItem(id) {
-    const b = G.battle; if (!b || b.phase !== 'command' || !b.active) return;
+    if (G.net.role === 'guest' && G.battle && G.battle.viewOnly) { guestBattleItem(id); return; }
+    const b = G.battle; if (!b || b.phase !== 'command' || !b.active || b.active.isGuest) return;
     if (!hasItem(id)) return;
     const it = item(id);
     if (!it.heal && !it.voice) { b.notice = 'That has no use here.'; if (RES.UI) RES.UI.battleRefresh(); return; }
@@ -1494,7 +2176,8 @@ RES.GAME = (function () {
   }
 
   function battleTarget(id) {
-    const b = G.battle; if (!b || !b.pending || b.phase !== 'command') return;
+    if (G.net.role === 'guest' && G.battle && G.battle.viewOnly) { guestBattleTarget(id); return; }
+    const b = G.battle; if (!b || !b.pending || b.phase !== 'command' || (b.active && b.active.isGuest)) return;
     const target = b.all.find(c => c.id === id);
     if (!target) return;
     const pend = b.pending;
@@ -1507,6 +2190,7 @@ RES.GAME = (function () {
   }
 
   function battleBack() {
+    if (G.net.role === 'guest' && G.battle && G.battle.viewOnly) { guestBattleBack(); return; }
     const b = G.battle; if (!b) return;
     b.pending = null; b.notice = 'Choose an action.';
     if (RES.UI) { RES.UI.battleCommand(b.active); RES.UI.battleRefresh(); }
@@ -1523,25 +2207,57 @@ RES.GAME = (function () {
       if (G.skills.b_edge && a.isPlayer) dmg *= 1.12;
       if (G.skills.b_execute && t.hp / t.maxHp < .35) dmg *= 1.3;
       battleDamage(t, dmg, crit);
-      E.slash(t.pos.x, t.pos.y - 40, 0, 64, 1.7, '#fff0cc', .26, 10);
+      if (t.alive && a.calling === 'corsair' && a.pistolLoaded) {
+        a.pistolLoaded = 0;
+        battleDamage(t, 4, false);
+        b.log.push('Quick Hands — the loaded shot breaks against ' + t.name + '.');
+        E.spark(t.pos.x, t.pos.y - 52, '#8ee6d2', 12, 200);
+      }
+      if (a.isPlayer && a.calling === 'blade') {
+        a.lightHits = (a.lightHits || 0) + 1;
+        if (a.lightHits % 3 === 0) {
+          battleDamage(t, 4, false);
+          b.log.push('The tideline answers — glass opens a second cut.');
+          E.spark(t.pos.x, t.pos.y - 52, '#8ee6d2', 12, 190);
+        }
+      }
+      const ang = Math.atan2(t.pos.y - a.pos.y, t.pos.x - a.pos.x);
+      E.slash(t.pos.x, t.pos.y - 40, ang, 72, 1.8, '#fff0cc', .3, 13);
+      E.slash(t.pos.x, t.pos.y - 40, ang, 54, 1.2, '#ffd2a0', .2, 6);
+      E.spark(t.pos.x, t.pos.y - 50, '#fff0cc', crit ? 16 : 10, 240);
+      E.shockwave(t.pos.x, t.pos.y - 6, 8, crit ? 96 : 72, '#ffd9a0', .35, 3);
       if (t.side === 'enemy' && G.skills.b_glass && a.isPlayer) { t.hp -= 4; E.floatText(t.pos.x, t.pos.y - 88, '4', '#8ee6d2', 'small'); }
-      E.shake(crit ? .3 : .16, .2); sfx('hit', !!crit);
+      E.screenFlash(255, 220, 160, .04, .12);
+      E.shake(crit ? .34 : .2, .24); sfx('hit', !!crit);
     } else if (act.kind === 'ability') {
-      if (a.ability === 'tending_chorus') {
-        b.party.filter(c => c.alive).forEach(c => battleHeal(c, 26 + p.level * 2, '#b6e59a'));
+      const support = a.ability === 'tending_chorus';
+      const t = act.target;
+      if (!support && (!t || !t.alive)) return;
+      const cost = ABILITY_COST[a.ability] || { voice: 0, cd: 0 };
+      a.voice = Math.max(0, (a.voice || 0) - cost.voice);
+      a.abilityCd = cost.cd;
+      if (support) {
+        b.party.filter(c => c.alive).forEach(c => battleHeal(c, 26 + (a.level || p.level) * 2, '#b6e59a'));
         b.log.push('The Tending Chorus closes the worst of it.');
         E.shockwave(a.pos.x, a.pos.y, 10, 180, '#8ee6d2', .8, 3); sfx('heal');
       } else {
-        const t = act.target; if (!t || !t.alive) return;
         battleDamage(t, a.atk * 2.2, true);
         t.stagger = 1;
+        if (t.alive && (a.calling === 'penitent' || a.ability === 'glass_fire')) {
+          t.burnTurns = 3; t.burnDmg = 3;
+          b.log.push('Glass-fire clings to ' + t.name + '.');
+        }
         b.log.push(t.name + ' is staggered by ' + (a.abilityName || 'the blow') + '.');
-        E.slash(t.pos.x, t.pos.y - 40, 0, 78, 1.9, '#9ff5e4', .3, 14);
-        E.shake(.25, .3); sfx('parry');
+        const ang = Math.atan2(t.pos.y - a.pos.y, t.pos.x - a.pos.x);
+        E.slash(t.pos.x, t.pos.y - 40, ang, 82, 1.9, '#9ff5e4', .32, 15);
+        E.spark(t.pos.x, t.pos.y - 48, '#9ff5e4', 14, 220);
+        E.shockwave(t.pos.x, t.pos.y - 8, 10, 90, '#9ff5e4', .4, 4);
+        E.screenFlash(180, 255, 230, .06, .18);
+        E.shake(.3, .34); sfx('parry');
       }
     } else if (act.kind === 'song') {
       const s = SONGS[act.id]; if (!s) return;
-      const power = (G.equip.charm === 'fork_charm' ? 1.25 : 1) * (1 + (p.level - 1) * .035);
+      const power = (a.isGuest ? 1 : (G.equip.charm === 'fork_charm' ? 1.25 : 1)) * (1 + ((a.level || p.level) - 1) * .035);
       if (act.id === 'tending') {
         b.party.filter(c => c.alive).forEach(c => battleHeal(c, Math.round(32 * power), '#b6e59a'));
         E.shockwave(a.pos.x, a.pos.y, 10, 200, '#8ee6d2', .9, 3);
@@ -1551,10 +2267,20 @@ RES.GAME = (function () {
         b.foes.filter(c => c.alive).forEach(t => { battleDamage(t, Math.round(21 * power), false); t.stagger = 1; });
         E.shockwave(a.pos.x, a.pos.y, 20, 300, '#ffd9a0', 1, 5); E.shake(.25, .35); sfx('song', 'fifth');
         b.log.push('The fifth falls across the whole line.');
+        const golemBoss = b.foes.find(f => f.boss);
+        if (b.bossKind === 'golems' && b.bossPhase === 'steam' && golemBoss) {
+          b.bossPhase = 'steam-cleared'; golemBoss.bossShield = 0; golemBoss.stagger = 2;
+          b.log.unshift('The fifth cracks the vent. The steam thins; the golems are exposed.');
+        }
       } else if (act.id === 'root') {
         b.party.filter(c => c.alive).forEach(c => { c.ward = 3; c.guard = 1; });
         E.shockwave(a.pos.x, a.pos.y, 10, 200, '#8ee6d2', 1, 3); sfx('song', 'root');
         b.log.push('The Root Note closes over the party.');
+        const aegis = b.foes.find(f => f.boss);
+        if (b.bossKind === 'aegis' && b.bossPhase === 'hymn' && aegis) {
+          b.bossPhase = 'kneel'; aegis.bossShield = 0; aegis.stagger = 2;
+          b.log.unshift('Hymn 9 answers Hymn 9. The Aegis kneels, and the alcove is only an alcove.');
+        }
       } else if (act.id === 'name') {
         const t = act.target; if (!t || !t.alive) return;
         battleDamage(t, Math.round(52 * power), true);
@@ -1570,7 +2296,14 @@ RES.GAME = (function () {
       if (it.voice) battleVoice(t, it.voice);
       sfx('heal');
     } else if (act.kind === 'guard') {
-      a.guard = 1; battleVoice(a, 9); b.log.push(a.name + ' will take less from the next blow.');
+      const iron = a.isPlayer && G.skills.b_guard;
+      const load = a.calling === 'quarry';
+      a.guard = iron || load ? 2 : 1; battleVoice(a, 9);
+      if (a.calling === 'corsair' && !a.pistolLoaded) {
+        a.pistolLoaded = 1;
+        b.log.push('Quick Hands reloads the pistol behind the guard.');
+      }
+      b.log.push(a.name + (iron ? ' braces behind the Iron Guard; the next two blows will tell less.' : load ? ' sets their feet behind the Load-Bearing guard; the first heavy blow will not break it.' : ' will take less from the next blow.'));
       E.shockwave(a.pos.x, a.pos.y, 8, 70, '#ffd9a0', .5, 2);
     } else if (act.kind === 'flee') {
       if (b.boss) { b.log.push('There is nowhere to run from this.'); }
@@ -1585,10 +2318,13 @@ RES.GAME = (function () {
       const targets = act.aoe ? b.party.filter(c => c.alive) : [act.target].filter(c => c && c.alive);
       for (const t of targets) {
         let dmg = a.atk * (act.mult || 1) * rand(.9, 1.1) - t.def * .55;
+        if (t.calling === 'penitent' && (a.type === 'quiet' || a.type === 'swarm')) dmg *= .8;
         if (t.ward > 0) dmg *= .75;
         battleDamage(t, dmg, false);
         if (act.drain) battleVoice(t, -act.drain);
         E.spark(t.pos.x, t.pos.y - 46, a.type === 'quiet' ? '#c0a6ff' : '#ff9a86', 10, 160);
+        const ang = Math.atan2(t.pos.y - a.pos.y, t.pos.x - a.pos.x);
+        E.slash(t.pos.x, t.pos.y - 40, ang, 54, 1.5, a.type === 'quiet' ? '#c0a6ff' : '#ff9a86', .26, 9);
       }
       E.shake(act.aoe ? .38 : .22, act.aoe ? .5 : .25);
       E.screenFlash(act.aoe ? 180 : 120, 60, 40, .12, .3);
@@ -1599,14 +2335,19 @@ RES.GAME = (function () {
 
   function battleDamage(target, amount, crit) {
     if (!target || !target.alive) return;
-    let dmg = Math.max(1, Math.round(amount * (target.guard ? .42 : 1) * (target.ward ? .8 : 1)));
-    target.hp = Math.max(0, target.hp - dmg); target.hurtT = .4; target.guard = 0;
+    let dmg = Math.max(1, Math.round(amount * (target.guard ? .42 : 1) * (target.ward ? .8 : 1) * (target.bossShield ? .55 : 1)));
+    target.hp = Math.max(0, target.hp - dmg); target.hurtT = .4; target.guard = Math.max(0, (target.guard || 0) - 1);
     E.floatText(target.pos.x + rand(-6, 6), target.pos.y - 66, dmg, crit ? '#fff3cf' : '#ffe9c0', crit ? 'crit' : '');
     if (target.hp <= 0) {
       target.alive = false; target.deadT = 0;
       G.battle.log.unshift(target.name + (target.side === 'enemy' ? ' breaks apart.' : ' goes down.'));
       if (G.battle.log.length > 8) G.battle.log.length = 8;
       if (target.side === 'enemy') E.burst(target.pos.x, target.pos.y - 30, 26, { col: target.type === 'quiet' ? '#c0a6ff' : '#ffd9a0', speed: 110, life: 1, glow: true });
+      if (target.thread && !G.battle.foes.some(f => f.thread && f.alive)) {
+        G.battle.bossPhase = 'threads-cut';
+        G.battle.foes.forEach(f => { if (f.boss) f.bossShield = 0; });
+        G.battle.log.unshift('The loom is bare. The Weaver has no voices left to pull.');
+      }
     }
     battleSync();
   }
@@ -1634,12 +2375,19 @@ RES.GAME = (function () {
     if (pl) { G.player.hp = pl.hp; G.player.voice = pl.voice; }
     const co = b.party.find(c => c.role === 'companion');
     if (co && G.companion) { G.companion.hp = co.hp; G.companion.voice = co.voice; }
+    const gu = b.party.find(c => c.isGuest);
+    if (gu && G.net.guestActor) {
+      G.net.guestActor.hp = gu.hp; G.net.guestActor.maxHp = gu.maxHp;
+      G.net.guestActor.voice = gu.voice; G.net.guestActor.maxVoice = gu.maxVoice;
+      G.net.guestActor.alive = gu.alive;
+    }
     if (RES.UI) RES.UI.refreshHUD();
   }
 
   function battleVictory(b) {
     if (!b || b.phase === 'victory') return;
     b.phase = 'victory'; b.t = 0;
+    E.audio.setBattle(false);
     let xp = 0, gold = 0; const loot = {};
     G.meta.kills = (G.meta.kills || 0) + b.foes.length;
     for (const f of b.foes) {
@@ -1660,7 +2408,22 @@ RES.GAME = (function () {
     b.log.unshift('Victory. ' + xp + ' experience; ' + gold + ' sovereigns.');
     if (b.boss) {
       G.bossActive = false; G.bossBar = false; G.flags.boss_down = 1;
-      stageQuest('mq', 6); G.pendingFinale = 2.6;
+      const kind = G.flags.boss_kind;
+      if (kind === 'golems') {
+        G.flags.golems_down = 1; stageQuest('mq', 7); G.pendingStory = 2.6; G.flags.next_story = 'pumps';
+        toast('The last golem goes down. The bit is turning.', 'good');
+      } else if (kind === 'aegis') {
+        G.flags.aegis_down = 1; stageQuest('mq', 11); G.pendingStory = 2.4; G.flags.next_story = 'aegisAfter';
+        toast('The Aegis kneels, or it stops. Either way the risers are clear.', 'good');
+      } else if (kind === 'weaver') {
+        G.flags.weaver_down = 1; stageQuest('mq', 13); G.pendingStory = 2.4; G.flags.next_story = 'afterWeaver';
+        toast('The shroud comes off the loom. The voices go up the stair.', 'good');
+      } else if (kind === 'wearer') {
+        G.flags.wearer_down = 1; stageQuest('mq', 17); G.pendingStory = 2.6; G.flags.next_story = 'heraldFinal';
+        toast('The Wearer is silent. The Deep Woods are only woods again.', 'good');
+      } else {
+        G.pendingFinale = 2.6;
+      }
       E.screenFlash(180, 255, 230, .55, 1.3); E.shake(.6, 1.1); sfx('boss');
       if (RES.UI) RES.UI.cinema(false);
     }
@@ -1671,6 +2434,7 @@ RES.GAME = (function () {
   function battleDefeat(b) {
     if (!b || b.phase === 'defeat') return;
     b.phase = 'defeat'; b.t = 0;
+    E.audio.setBattle(false);
     b.log.unshift('The line breaks.');
     sfx('death'); E.screenFlash(90, 8, 6, .5, 1.2);
     if (RES.UI) RES.UI.battleDefeat();
@@ -1687,7 +2451,7 @@ RES.GAME = (function () {
 
   function endBattle() {
     if (!G.battle) return;
-    const b = G.battle;
+    E.audio.setBattle(false);
     G.battle = null;
     G.mode = 'play';
     G.encounterCd = 3.2;
@@ -1701,7 +2465,17 @@ RES.GAME = (function () {
 
   function updateBattle(dt) {
     const b = G.battle; if (!b) return;
+    if (G.net.role === 'guest' && b.viewOnly) return;
     b.t += dt;
+    if (b.phase === 'command' && b.active && b.active.isGuest) {
+      b.guestWaitT = (b.guestWaitT || 0) + dt;
+      if (b.guestWaitT > 20) {
+        b.guestWaitT = 0;
+        b.log.unshift(b.active.name + ' holds the line alone.');
+        battleAction(b.active, { kind: 'guard' });
+      }
+      return;
+    }
     if (b.phase === 'intro') {
       if (b.t > 1.0) { b.phase = 'start'; b.t = 0; beginBattleTurn(b); }
       return;
@@ -1712,9 +2486,19 @@ RES.GAME = (function () {
     }
     if (b.phase === 'anim') {
       if (!b.anim) { b.phase = 'between'; b.t = 0; return; }
+      if (b.anim.freeze > 0) { b.anim.freeze = Math.max(0, b.anim.freeze - dt); return; }
       b.anim.t += dt;
-      if (!b.anim.hitDone && b.anim.t >= b.anim.hit) { b.anim.hitDone = true; resolveBattleAction(b); }
-      if (b.anim.t >= b.anim.dur) { b.anim = null; finishBattleAnim(b); }
+      if (!b.anim.hitDone && b.anim.t >= b.anim.hit) {
+        b.anim.hitDone = true;
+        resolveBattleAction(b);
+        const k = b.anim.action.kind;
+        b.anim.freeze = k === 'attack' ? .055 : k === 'ability' ? .07 : k === 'enemy' ? .045 : 0;
+      }
+      if (b.anim && b.anim.t >= b.anim.dur) { b.anim = null; finishBattleAnim(b); }
+      return;
+    }
+    if (b.phase === 'stagger') {
+      if (b.t > .55) { b.turn++; b.phase = 'between'; b.t = 0; beginBattleTurn(b); }
       return;
     }
     if (b.phase === 'between') {
@@ -1742,9 +2526,157 @@ RES.GAME = (function () {
 
   function battleLog() { return G.battle ? G.battle.log : []; }
 
+  // ---------------------------------------------------------------- co-op battle
+  // The host owns the battle. The guest gets a view-only copy shaped like
+  // G.battle, chooses on their own turn, and sends one resolved command
+  // through res.cmd. The host validates it before touching the line.
+  function guestBattleView() { return !!(G.battle && G.battle.viewOnly && G.net.role === 'guest'); }
+  function guestBattleTurn() {
+    const b = G.battle;
+    return !!(guestBattleView() && b.phase === 'command' && b.active && b.active.isGuest);
+  }
+  function guestBattleSend(payload) {
+    if (RES.NET && RES.NET.sendCmd) RES.NET.sendCmd(payload);
+  }
+  function guestBattleDone(notice) {
+    const b = G.battle; if (!b) return;
+    b.pending = null; b.phase = 'waiting'; b._sentAt = Date.now();
+    b.notice = notice || 'Command sent. Waiting for the host.';
+    if (RES.UI) RES.UI.battleRefresh();
+  }
+  function guestBattleCommand(kind) {
+    const b = G.battle;
+    if (!guestBattleTurn()) return;
+    const a = b.active;
+    if (kind === 'attack') { b.pending = { kind: 'attack' }; b.notice = 'Choose a target.'; if (RES.UI) RES.UI.battleTargeting(); return; }
+    if (kind === 'guard') { guestBattleSend({ kind: 'battle', action: 'guard' }); guestBattleDone('You set your guard.'); return; }
+    if (kind === 'ability') {
+      if (!a.ability) return;
+      if (a.ability !== 'tending_chorus') { b.pending = { kind: 'ability' }; b.notice = 'Choose a target.'; if (RES.UI) RES.UI.battleTargeting(); }
+      else { guestBattleSend({ kind: 'battle', action: 'ability' }); guestBattleDone('You call on ' + (a.abilityName || 'your art') + '.'); }
+      return;
+    }
+    if (kind === 'song') { b.pending = { kind: 'songMenu' }; if (RES.UI) RES.UI.battleSongMenu(); return; }
+    if (kind === 'item') { b.notice = 'Your pack stays with you; the host keeps the line\'s supplies.'; if (RES.UI) RES.UI.battleRefresh(); return; }
+    if (kind === 'flee') { b.notice = 'Only the host can call the retreat.'; if (RES.UI) RES.UI.battleRefresh(); return; }
+  }
+  function guestBattleSong(id) {
+    const b = G.battle;
+    if (!guestBattleTurn()) return;
+    const a = b.active, s = SONGS[id];
+    if (!s || !(a.songs || []).includes(id)) return;
+    const cost = Math.round(s.cost * (a.calling === 'cantor' ? .8 : 1));
+    if (a.voice < cost) { b.notice = 'Not enough voice.'; if (RES.UI) RES.UI.battleRefresh(); return; }
+    if (id === 'name') { b.pending = { kind: 'song', id }; b.notice = 'Choose a name to read.'; if (RES.UI) RES.UI.battleTargeting(); return; }
+    guestBattleSend({ kind: 'battle', action: 'song', id });
+    guestBattleDone('You sing ' + s.name + '.');
+  }
+  function guestBattleItem() {
+    const b = G.battle; if (!b) return;
+    b.notice = 'Your pack stays with you; the host keeps the line\'s supplies.';
+    if (RES.UI) RES.UI.battleRefresh();
+  }
+  function guestBattleTarget(id) {
+    const b = G.battle;
+    if (!guestBattleTurn() || !b.pending) return;
+    const pend = b.pending;
+    const target = b.all.find(c => c.id === id);
+    if (!target || target.side !== 'enemy') return;
+    guestBattleSend({ kind: 'battle', action: pend.kind, id: pend.id, target: id });
+    guestBattleDone();
+  }
+  function guestBattleBack() {
+    const b = G.battle; if (!b) return;
+    b.pending = null; b.notice = 'Choose an action.';
+    if (RES.UI) RES.UI.battleRefresh();
+  }
+  function endGuestBattle() {
+    if (G.net.role !== 'guest') return;
+    E.audio.setBattle(false);
+    if (!G.battle || !G.battle.viewOnly) return;
+    G.battle = null;
+    if (G.mode === 'battle') { G.mode = 'play'; if (RES.UI) RES.UI.battleEnd(); }
+  }
+  function applyHostBattle(data) {
+    if (G.net.role !== 'guest') return;
+    if (!data || !(data.party || []).some(c => c.isGuest)) { endGuestBattle(); return; }
+    if (G.mode === 'dead' || G.mode === 'ending') return;
+    let b = G.battle;
+    const first = !b || !b.viewOnly;
+    if (first) { b = { viewOnly: true, pending: null }; G.battle = b; }
+    const pending = b.pending, sent = b._sentAt;
+    Object.assign(b, data);
+    b.all = (data.party || []).concat(data.foes || []);
+    b.active = b.all.find(c => c.id === data.activeId) || null;
+    b.queue = (data.queue || []).map(id => b.all.find(c => c.id === id)).filter(Boolean);
+    b.pending = pending || null; b._sentAt = sent;
+    if (sent && Date.now() - sent < 900 && data.phase === 'command' && data.activeId === 'p_guest') {
+      b.phase = 'waiting'; b.notice = 'Command sent. Waiting for the host.';
+    }
+    const sig = [data.phase, data.round, data.activeId, b.notice, (data.party || []).length, (data.foes || []).length].join('|');
+    const changed = b._sig !== sig;
+    b._sig = sig;
+    if (first) { G.mode = 'battle'; E.audio.init(); E.audio.setBattle(true); if (RES.UI) RES.UI.battleStart(b); }
+    else if (changed && RES.UI) RES.UI.battleRefresh();
+    if (data.phase === 'victory' && b._lastPhase !== 'victory') { if (RES.UI) RES.UI.battleVictory(data.result || {}); }
+    else if (data.phase === 'defeat' && b._lastPhase !== 'defeat') { if (RES.UI) RES.UI.battleDefeat(); }
+    b._lastPhase = data.phase;
+  }
+  function battleView() {
+    const b = G.battle; if (!b) return null;
+    return {
+      viewOnly: true, round: b.round, phase: b.phase, activeId: b.active ? b.active.id : null,
+      notice: b.active && b.active.isGuest ? 'Your turn.' : (b.notice || ''), boss: !!b.boss, bossKind: b.bossKind || '', bossPhase: b.bossPhase || '',
+      party: b.party.map(battleUnit), foes: b.foes.map(battleUnit),
+      log: b.log.slice(0, 5), result: b.result || null, queue: (b.queue || []).map(c => c.id),
+    };
+  }
+  function battleUnit(c) {
+    return {
+      id: c.id, name: c.name, hp: Math.round(c.hp), maxHp: c.maxHp, voice: Math.round(c.voice || 0), maxVoice: c.maxVoice || 0,
+      alive: !!c.alive, isGuest: !!c.isGuest, isPlayer: !!c.isPlayer, isLyra: !!c.isLyra, role: c.role || '',
+      side: c.side, ability: c.ability || null, abilityName: c.abilityName || '', songs: (c.songs || []).slice(),
+      calling: c.calling || '', abilityCd: c.abilityCd || 0,
+      level: c.level || 1, boss: !!c.boss, type: c.type || '', scale: c.scale || 1, seed: c.seed || 0,
+    };
+  }
+  function guestBattleGone() {
+    const b = G.battle;
+    if (!b || G.net.role !== 'host') return;
+    if (b.phase === 'command' && b.active && b.active.isGuest) {
+      b.log.unshift(b.active.name + ' has gone quiet; the line holds without them.');
+      battleAction(b.active, { kind: 'guard' });
+    }
+  }
+  function hostGuestCommand(cmd) {
+    const b = G.battle;
+    if (!b || G.net.role !== 'host' || b.phase !== 'command' || !b.active || !b.active.isGuest || !cmd) return;
+    const a = b.active;
+    const target = cmd.target ? b.foes.find(c => c.id === cmd.target && c.alive) : null;
+    if (cmd.action === 'guard') { battleAction(a, { kind: 'guard' }); return; }
+    if (cmd.action === 'attack') { if (target) battleAction(a, { kind: 'attack', target }); return; }
+    if (cmd.action === 'ability') {
+      if (!a.ability) return;
+      if (!abilityState(a).ready) return;
+      if (a.ability === 'tending_chorus') battleAction(a, { kind: 'ability' });
+      else if (target) battleAction(a, { kind: 'ability', target });
+      return;
+    }
+    if (cmd.action === 'song') {
+      const s = SONGS[cmd.id];
+      if (!s || !(a.songs || []).includes(cmd.id)) return;
+      if (cmd.id === 'name' && !target) return;
+      const cost = Math.round(s.cost * (a.calling === 'cantor' ? .8 : 1));
+      if (a.voice < cost) return;
+      a.voice -= cost;
+      battleAction(a, { kind: 'song', id: cmd.id, target });
+    }
+  }
+
   // ---------------------------------------------------------------- update
   function update(dtRaw) {
-    const dt = Math.min(dtRaw, 1 / 20);
+    // The hitstop path scales dt below; it must remain assignable.
+    let dt = Math.min(dtRaw, 1 / 20);
     if (G.mode === 'title') {
       if (!G.zone) { loadZone('oakhaven', 1500, 1200); E.setCinematic({ x: 1500, y: 1000, zoom: 1.1 }); }
       G.world.tod = .70;
@@ -1778,10 +2710,12 @@ RES.GAME = (function () {
     }
     G.world.tod = (G.world.tod + dt / DAY) % 1;
     G.world.night = 1 - E.sunAmount(G.world.tod);
+    updateGusts(dt);
     if (G.hitstop > 0) { G.hitstop -= dt; dt = dt * .08; }
     G.input.attack = false; G.input.heavy = false; G.input.dodge = false; G.input.lock = false;
     if (G.player) updatePlayer(dt);
     for (const en of G.enemies) updateRoamer(en, dt);
+    updateHoundWatch(dt);
     for (let i = G.enemies.length - 1; i >= 0; i--) if (G.enemies[i].dead && G.enemies[i].fade > 1.4) G.enemies.splice(i, 1);
     updateCompanion(dt);
     updateProjectiles(dt);
@@ -1792,6 +2726,15 @@ RES.GAME = (function () {
     if (G.decals.length > 40) G.decals.splice(0, G.decals.length - 40);
     if (G.lure) { G.lure.t -= dt; if (G.lure.t <= 0) G.lure = null; }
     if (G.lockTarget && (G.lockTarget.dead || dist(G.lockTarget, G.player) > 480)) G.lockTarget = null;
+    if (G.pendingStory > 0) {
+      G.pendingStory -= dt;
+      if (G.pendingStory <= 0) {
+        G.pendingStory = 0;
+        const node = G.flags.next_story || 'pumps';
+        G.flags.next_story = null;
+        openStory(node);
+      }
+    }
     if (G.pendingFinale > 0) { G.pendingFinale -= dt; if (G.pendingFinale <= 0) { G.pendingFinale = 0; G.dialogue = { tree: 'finale', node: 'wake', npc: null }; G.prevMode = 'play'; G.mode = 'dialogue'; if (RES.UI) RES.UI.openDialogue(null, C.DIALOGUES.finale.nodes.wake); } }
     if (G.boss && G.bossBar && RES.UI) RES.UI.boss(G.boss);
     // autosave
@@ -1804,9 +2747,38 @@ RES.GAME = (function () {
     E.update(dt, G);
   }
 
+  // Camp life: one line at a time from the five people around the fire. The
+  // table changes at the same story beats as the part, so the camp does not
+  // keep saying the same thing after the tank, the press or the tombs.
+  function campLine() {
+    if (G.mode !== 'play' || !G.flags) return null;
+    const part = G.flags.part4 ? 'part4' : G.flags.part3 ? 'part3' : null;
+    if (!part) return null;
+    const table = C.CAMP_LINES && C.CAMP_LINES[part];
+    if (!table || !table.site || !G.player) return null;
+    const site = table.site;
+    if (G.zoneKey !== site.zone) return null;
+    if (Math.hypot(G.player.x - site.x, G.player.y - site.y) > site.r) return null;
+    const stage = G.flags.mq_stage != null ? G.flags.mq_stage : (G.quests.mq ? G.quests.mq.stage : 0);
+    const phase = part === 'part3'
+      ? (G.flags.weaver_down || stage >= 12 ? 'late' : stage >= 10 ? 'mid' : 'early')
+      : (G.flags.choir_open || G.flags.tombs_rung || stage >= 16 ? 'late' : G.flags.tank_patched || stage >= 15 ? 'mid' : 'early');
+    const lines = table[phase] || table.early;
+    if (!lines || !lines.length) return null;
+    const i = (G.campLineIndex || 0) % lines.length;
+    G.campLineIndex = (i + 1) % lines.length;
+    return lines[i].who + ': ' + lines[i].text;
+  }
+
   function updateAmbient(dt) {
     G.ambientT = (G.ambientT || 18) - dt;
     if (G.ambientT <= 0) {
+      const camp = campLine();
+      if (camp) {
+        G.ambientT = rand(12, 20);
+        if (RES.UI && RES.UI.ambient) RES.UI.ambient(camp);
+        return;
+      }
       G.ambientT = rand(26, 44);
       if (G.zone && C.AMBIENT[G.zoneKey] && G.mode === 'play') {
         const line = C.AMBIENT[G.zoneKey][(Math.random() * C.AMBIENT[G.zoneKey].length) | 0];
@@ -1822,7 +2794,7 @@ RES.GAME = (function () {
 
   // ---------------------------------------------------------------- render contract
   function drawActors() {
-    if (G.mode === 'battle' && G.battle) {
+    if (G.mode === 'battle' && G.battle && !G.battle.viewOnly) {
       const b = G.battle;
       const anim = b.anim;
       const out = [];
@@ -1830,11 +2802,20 @@ RES.GAME = (function () {
         if (!c.alive && (!c.deadT || c.deadT > .0) && c.side === 'enemy' && c.fadeDone) continue;
         if (!c.alive && c.side === 'party') continue;
         const prog = anim && anim.actor === c ? clamp(anim.t / anim.dur, 0, 1) : 0;
-        const lunge = anim && anim.actor === c && anim.action && anim.action.kind !== 'guard' ? Math.sin(prog * Math.PI) * (c.side === 'party' ? 34 : -34) : 0;
-        const recoil = c.hurtT > 0 ? Math.sin((c.hurtT / .4) * Math.PI) * (c.side === 'party' ? -8 : 8) : 0;
+        const drive = anim && anim.actor === c && anim.action && (anim.action.kind === 'attack' || anim.action.kind === 'ability' || anim.action.kind === 'enemy');
+        const wind = clamp(prog / .24, 0, 1);
+        const back = c.side === 'party' ? 8 : -8;
+        const lunge = drive ? (prog < .24 ? back * wind : Math.sin(clamp((prog - .24) / .76, 0, 1) * Math.PI) * (c.side === 'party' ? -46 : 46)) : 0;
+        const recoil = c.hurtT > 0 ? Math.sin((c.hurtT / .4) * Math.PI) * (c.side === 'party' ? 8 : -8) : 0;
         const isAct = anim && anim.actor === c;
         let act = '';
-        if (isAct && anim.action) act = anim.action.kind === 'attack' ? 'light1' : anim.action.kind === 'enemy' ? 'windup' : anim.action.kind === 'guard' ? '' : 'cast';
+        if (isAct && anim.action) {
+          if (anim.action.kind === 'attack') act = 'light1';
+          else if (anim.action.kind === 'enemy') act = 'windup';
+          else if (anim.action.kind === 'ability') act = c.ability === 'dissonant_slash' ? 'heavy' : 'cast';
+          else if (anim.action.kind === 'guard' || anim.action.kind === 'flee') act = '';
+          else act = 'cast';
+        }
         out.push({
           y: c.pos.y, sortY: 9000 + out.length, kind: c.side === 'party' ? (c.isPlayer ? 'player' : 'companion') : 'enemy',
           type: c.type, x: c.pos.x + lunge + recoil, fx: c.side === 'party' ? -1 : 1, fy: 0,
@@ -1862,7 +2843,7 @@ RES.GAME = (function () {
     if (G.player && G.mode !== 'title') {
       const p = G.player;
       out.push({
-        y: p.y, kind: 'player', x: p.x, fx: p.fx, fy: p.fy, speed: p.speed, phase: p.phase,
+        y: p.y, kind: 'player', x: p.x, fx: p.vfx == null ? p.fx : p.vfx, fy: p.vfy == null ? p.fy : p.vfy, speed: p.speed, phase: p.phase,
         look: p.look, weapon: p.weapon, weaponOff: p.weaponOff, seed: 1,
         state: { action: p.action, actionT: p.actionT, dodging: p.dodging, dodgeT: p.dodging ? 1 - p.dodging / .3 : 0, hurt: p.hurtT > 0, angry: !!G.lockTarget, dead: p.dead },
         height: 96, radius: 13, dead: p.dead, locked: false,
@@ -1884,14 +2865,46 @@ RES.GAME = (function () {
   const E_icons = {};
 
   // ---------------------------------------------------------------- save
+  function normalizeQuests(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    for (const [id, q] of Object.entries(raw)) {
+      const def = C.QUESTS[id];
+      if (!def || !q || typeof q !== 'object') continue;
+      const last = Math.max(0, def.stages.length - 1);
+      const n = Number.isInteger(q.stage) ? Math.max(0, Math.min(q.stage, last)) : 0;
+      out[id] = { stage: n, done: !!q.done };
+    }
+    return out;
+  }
+  function normalizeFlags(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    for (const [key, value] of Object.entries(raw)) {
+      if (value === null || ['string', 'number', 'boolean'].includes(typeof value)) out[key] = value;
+    }
+    return out;
+  }
+  // Night One saves used deepgrove for the Rite and Part Four. Those are now
+  // three places; keep old chronicles on the correct side of the split.
+  function migrateLegacyLocation(zone, x, y) {
+    if (zone !== 'deepgrove') return { zone, x, y };
+    const stage = G.quests.mq ? G.quests.mq.stage : 0;
+    if (G.flags.part4) {
+      if (G.flags.choir_open || stage >= 16) return { zone: 'mausoleum', x: 900, y: 1400 };
+      return { zone: 'deepwoods', x: 1300, y: 1900 };
+    }
+    if (stage >= 5) return { zone: 'rootvault', x: 900, y: 1300 };
+    return { zone, x, y };
+  }
   function serialize() {
     if (!G.player) return null;
     return {
-      v: 1, name: G.name, calling: G.callingId, look: G.look,
+      v: SAVE_VERSION, name: G.name, calling: G.callingId, look: G.look,
       level: G.player.level, xp: G.player.xp, points: G.player.points, gold: G.player.gold,
       hp: G.player.hp, voice: G.player.voice, stamina: G.player.stamina,
       inv: G.inv, equip: G.equip, skills: G.skills || {}, quests: G.quests, flags: G.flags,
-      affinity: G.affinity, unlocked: G.unlocked, world: G.world, meta: G.meta,
+      affinity: G.affinity, unlocked: G.unlocked, codex: G.codex, world: G.world, meta: G.meta,
       zone: G.zoneKey, x: G.player.x, y: G.player.y, lastLamp: G.lastLamp,
       companion: G.companion ? G.companion.id : null, companionMode: G.companionMode,
       played: G.meta.playtime, time: Date.now(),
@@ -1899,16 +2912,21 @@ RES.GAME = (function () {
   }
   function save() {
     if (!G.player || G.mode === 'title' || G.mode === 'battle') return;
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify(serialize())); } catch (e) { /* storage blocked */ }
+    const key = G.net.role === 'guest' ? GUEST_SAVE_KEY : SAVE_KEY;
+    try { localStorage.setItem(key, JSON.stringify(serialize())); } catch (e) { /* storage blocked */ }
   }
   function hasSave() { try { return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; } }
   function load() {
     let data;
     try { data = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); } catch (e) { data = null; }
     if (!data || !data.calling) return false;
-    restore(data); return true;
+    return restore(data);
   }
   function restore(data) {
+    if (!data || typeof data !== 'object' || !data.calling || !C.CALLINGS[data.calling]) return false;
+    // v1 and v2 share the same keys; v2 only adds the explicit version and
+    // clamps quest stages that a later/older build may not understand.
+    data = Object.assign({}, data);
     G.name = data.name || 'Wren'; G.callingId = data.calling || 'blade';
     G.look = data.look || {};
     G.player = makePlayer(G.name, G.callingId, G.look, G.look.cloak);
@@ -1921,13 +2939,29 @@ RES.GAME = (function () {
     G.player.stamina = data.stamina || G.player.maxStamina;
     G.inv = data.inv || {}; G.equip = data.equip || { weapon: C.CALLINGS[G.callingId].weapon, armor: C.CALLINGS[G.callingId].armor };
     G.player.weapon = G.equip.weapon; G.player.weaponOff = G.equip.off ? 'buckler' : null;
-    G.skills = data.skills || {}; (C.CALLINGS[G.callingId].skills || []).forEach(s => G.skills[s] = 1);
-    G.quests = data.quests || {}; G.flags = data.flags || {}; G.affinity = data.affinity || {};
-    G.unlocked = data.unlocked || []; G.world = data.world || { tod: .7, day: 1, taken: {}, cleared: {} };
-    G.meta = data.meta || { playtime: 0, kills: 0, deaths: 0 };
-    G.lastLamp = data.lastLamp || { zone: 'oakhaven', x: 1500, y: 1140 };
+    G.skills = data.skills && typeof data.skills === 'object' ? data.skills : {};
+    (C.CALLINGS[G.callingId].skills || []).forEach(s => G.skills[s] = 1);
+    G.quests = normalizeQuests(data.quests);
+    G.flags = normalizeFlags(data.flags);
+    G.affinity = data.affinity && typeof data.affinity === 'object' ? data.affinity : {};
+    const savedUnlocked = Array.isArray(data.unlocked) ? data.unlocked : [];
+    G.unlocked = savedUnlocked.filter(z => C.ZONES[z]);
+    // Older saves kept codex ids in unlocked; use them only when the codex
+    // track is absent, then replay the main beats for the save's stage.
+    const savedCodex = Array.isArray(data.codex) ? data.codex : savedUnlocked;
+    G.codex = savedCodex.filter(id => C.CODEX[id]);
+    syncCodex(G.quests.mq ? G.quests.mq.stage : (G.flags.mq_stage || 0), true);
+    G.world = Object.assign({ tod: .7, day: 1, taken: {}, cleared: {} }, data.world || {});
+    G.meta = Object.assign({ playtime: 0, kills: 0, deaths: 0 }, data.meta || {});
+    G.lastLamp = data.lastLamp && C.ZONES[data.lastLamp.zone] ? data.lastLamp : { zone: 'oakhaven', x: 1500, y: 1140 };
+    if (G.lastLamp.zone === 'deepgrove') {
+      const lamp = migrateLegacyLocation(G.lastLamp.zone, G.lastLamp.x, G.lastLamp.y);
+      G.lastLamp = { zone: lamp.zone, x: lamp.x, y: lamp.y };
+    }
+    G.pendingStory = 0; G.pendingFinale = 0; G.battle = null; G.boss = null; G.bossActive = false;
     G.mode = 'play';
-    loadZone(data.zone || 'oakhaven', data.x || 1500, data.y || 1900, { snap: true });
+    const loc = migrateLegacyLocation(data.zone, data.x, data.y);
+    loadZone(C.ZONES[loc.zone] ? loc.zone : 'oakhaven', loc.x || 1500, loc.y || 1900, { snap: true });
     if (data.companion) setCompanion(data.companion);
     E.setCinematic(null);
     return true;
@@ -1948,7 +2982,8 @@ RES.GAME = (function () {
       const txt = decodeURIComponent(escape(atob(code.trim())));
       const data = JSON.parse(txt);
       if (!data || !data.calling) return false;
-      restore(data); save(); return true;
+      if (!restore(data)) return false;
+      save(); return true;
     } catch (e) { return false; }
   }
 
@@ -1966,17 +3001,24 @@ RES.GAME = (function () {
       zone: G.zoneKey, tod: G.world.tod, day: G.world.day, mq: G.quests.mq ? G.quests.mq.stage : 0,
       players: [
         { id: 'host', x: p.x, y: p.y, fx: p.fx, fy: p.fy, hp: p.hp, maxHp: p.maxHp, voice: p.voice, maxVoice: p.maxVoice, action: p.action, look: p.look, weapon: p.weapon, level: p.level, name: G.name, calling: G.callingId },
-        G.net.guestActor ? { id: 'guest', x: G.net.guestActor.x, y: G.net.guestActor.y, fx: G.net.guestActor.fx, fy: G.net.guestActor.fy, hp: G.net.guestActor.hp, maxHp: G.net.guestActor.maxHp, voice: 40, maxVoice: 40, action: G.net.guestActor.action, look: G.net.guestActor.look, weapon: G.net.guestActor.weapon, level: G.net.guestActor.level, name: G.net.guestActor.name, calling: G.net.guestActor.calling } : null,
+        G.net.guestActor ? { id: 'guest', x: G.net.guestActor.x, y: G.net.guestActor.y, fx: G.net.guestActor.fx, fy: G.net.guestActor.fy, hp: G.net.guestActor.hp, maxHp: G.net.guestActor.maxHp,       voice: G.net.guestActor.voice == null ? 40 : G.net.guestActor.voice, maxVoice: G.net.guestActor.maxVoice || 40, action: G.net.guestActor.action, look: G.net.guestActor.look, weapon: G.net.guestActor.weapon, level: G.net.guestActor.level, name: G.net.guestActor.name, calling: G.net.guestActor.calling } : null,
       ].filter(Boolean),
       enemies: G.enemies.filter(e => !e.dead && e.fade < 1).map(e => ({ id: e.seed, type: e.type, x: Math.round(e.x), y: Math.round(e.y), fx: +e.fx.toFixed(2), fy: +e.fy.toFixed(2), hp: Math.round(e.hp), maxHp: Math.round(e.maxHp), state: e.state, phase: e.phase, scale: e.scale, boss: !!e.boss, phase2: !!e.phase2 })),
       companion: G.companion ? { id: G.companion.id, x: Math.round(G.companion.x), y: Math.round(G.companion.y), hp: G.companion.hp, maxHp: G.companion.maxHp, name: G.companion.name } : null,
+      battle: battleView(),
       flags: { gate_open: G.flags.gate_open || 0, boss_down: G.flags.boss_down || 0, bossActive: G.bossActive ? 1 : 0 },
     };
   }
   function applyGuestIntent(intent) {
     if (!RES.NET) return;
     if (!G.net.guestActor) {
-      G.net.guestActor = { kind: 'guest', name: (RES.NET.guestName && RES.NET.guestName()) || 'Guest', x: G.player.x + 40, y: G.player.y + 20, fx: 0, fy: 1, speed: 0, phase: 0, look: RES.NET.guestLook() || G.player.look, weapon: RES.NET.guestWeapon() || 'sword', level: 1, hp: 100, maxHp: 100, action: '', phase2: 0 };
+      const vit = (RES.NET.guestVitals && RES.NET.guestVitals()) || { hp: 100, maxHp: 100, voice: 40, maxVoice: 40 };
+      G.net.guestActor = {
+        kind: 'guest', name: (RES.NET.guestName && RES.NET.guestName()) || 'Guest', x: G.player.x + 40, y: G.player.y + 20,
+        fx: 0, fy: 1, speed: 0, phase: 0, look: RES.NET.guestLook() || G.player.look, weapon: RES.NET.guestWeapon() || 'sword',
+        level: (RES.NET.guestLevel && RES.NET.guestLevel()) || 1, calling: (RES.NET.guestCalling && RES.NET.guestCalling()) || 'blade',
+        hp: vit.hp || 100, maxHp: vit.maxHp || 100, voice: vit.voice == null ? 40 : vit.voice, maxVoice: vit.maxVoice || 40, action: '', phase2: 0,
+      };
     }
     const a = G.net.guestActor;
     if (!a.last) a.last = performance.now();
@@ -2008,7 +3050,17 @@ RES.GAME = (function () {
 
   // ---------------------------------------------------------------- codex lookup
   function codexList() {
-    return Object.keys(C.CODEX).map(id => ({ id, title: C.CODEX[id].title, body: C.CODEX[id].body, unlocked: G.unlocked.includes(id) }));
+    return C.CODEX_ORDER.map(id => ({ id, title: C.CODEX[id].title, body: C.CODEX[id].body, unlocked: G.codex.includes(id) }));
+  }
+  function journalRecap() {
+    if (!G.player) return null;
+    const stage = G.quests.mq ? G.quests.mq.stage : (G.flags.mq_stage || 0);
+    let part = 'part1';
+    if (G.flags.part4 || stage >= 13) part = 'part4';
+    else if (G.flags.part3 || stage >= 9) part = 'part3';
+    else if (stage >= 7) part = 'part2';
+    const recap = C.JOURNAL_RECAPS && C.JOURNAL_RECAPS[part];
+    return recap ? { part, title: recap.title, text: recap.text } : null;
   }
 
   // The renderer receives the live state object, not this API, so the two
@@ -2022,14 +3074,16 @@ RES.GAME = (function () {
     makePlayer, applyCalling, loadZone, travel, startQuest, stageQuest, finishQuest, questTitle,
     playerAttack, playerHeavy, startDodge, setGuard, castSong, toggleLock, companionCommand,
     interact, interactTarget, openNPC, choose, advance, endDialogue, availableChoices, nodeText,
+    boughState, gustUp, noise: noiseLevel, murmur: murmurNear, campLine,
     restAt, useGate, wake, damagePlayer, damageEnemy, killEnemy, addXp, giveItem, takeItem, hasItem,
     craft, learnSkill, equipItem, useItem, resolveSap, endGame,
-    drawActors, pickupDraws, codexList, update, setQuestIconCache(icons) { Object.assign(E_icons, icons || {}); },
+    drawActors, pickupDraws, codexList, journalRecap, update, setQuestIconCache(icons) { Object.assign(E_icons, icons || {}); },
     startBattle, battleCommand, battleSong, battleItem, battleTarget, battleBack, battleLog,
     get battle() { return G.battle; },
     get zoneKey() { return G.zoneKey; }, setMode(m) { G.mode = m; },
     setGuestIntent: applyGuestIntent, snapshotState, resolveSongs: SONGS, setCompanion,
-    item, weaponDef, armorDef, SONGS, xpNeed,
+    guestBattleCommand: hostGuestCommand, guestBattleGone, applyHostBattle,
+    item, weaponDef, armorDef, abilityState, SONGS, xpNeed,
   };
   return API;
 })();

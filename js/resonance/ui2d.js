@@ -28,8 +28,16 @@ RES.UI = (function () {
 
   // ---------------------------------------------------------------- options
   function loadOptions() {
-    const base = { music: .32, sfx: .42, mute: false, musicOn: true, bloom: true, weather: true, grain: true, scale: 1 };
-    try { return Object.assign(base, JSON.parse(localStorage.getItem('octave.resonance.opts') || '{}')); } catch (e) { return base; }
+    const prefersReduced = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const base = { music: .32, sfx: .42, mute: false, musicOn: true, bloom: true, weather: true, grain: true, scale: 1, auto: false, textScale: 1, reducedMotion: prefersReduced };
+    try {
+      const stored = JSON.parse(localStorage.getItem('octave.resonance.opts') || '{}');
+      const out = Object.assign(base, stored);
+      // Older builds stored the old default (auto: true) without recording that
+      // the player chose it. Only an explicit opt-in may enable downscaling.
+      if (!stored || stored.autoOptIn !== true) out.auto = false;
+      return out;
+    } catch (e) { return base; }
   }
   function saveOptions() { try { localStorage.setItem('octave.resonance.opts', JSON.stringify(opts)); } catch (e) { /* no storage */ } }
   function applyOptions() {
@@ -39,6 +47,10 @@ RES.UI = (function () {
       E.audio.setVolumes(opts.music, opts.sfx);
       E.setQuality({ bloom: !!opts.bloom, weather: !!opts.weather });
       E.setRenderScale(opts.scale || 1);
+      E.setAutoScale(opts.auto !== false);
+      E.setReducedMotion(!!opts.reducedMotion);
+      document.documentElement.style.setProperty('--text-scale', opts.textScale || 1);
+      document.body.classList.toggle('reduce-motion', !!opts.reducedMotion);
       const grain = $('grain'); if (grain) grain.style.opacity = opts.grain ? '.035' : '0';
     } catch (e) { /* renderer may not be ready */ }
   }
@@ -160,6 +172,7 @@ RES.UI = (function () {
   function bootTitle() {
     G.mode = 'title';
     G.battle = null;
+    E.audio.setBattle(false);
     if (battleEls.root) battleEls.root.classList.add('hidden');
     document.body.classList.remove('in-battle');
     if (!G.zone) RES.GAME.loadZone('oakhaven', 1500, 1240, { snap: true });
@@ -302,7 +315,7 @@ RES.UI = (function () {
 
   function tickCoop() {
     const b = RES.NET && RES.NET.hostBattle ? RES.NET.hostBattle() : null;
-    const show = !!(b && G.net.role === 'guest' && RES.NET.connected && RES.NET.connected());
+    const show = !!(b && G.net.role === 'guest' && G.mode !== 'battle' && RES.NET.connected && RES.NET.connected());
     if (!show) {
       if (coopBattleSig) { coopBattleSig = ''; if (el.coopBattle) el.coopBattle.classList.add('hidden'); }
       return;
@@ -336,6 +349,14 @@ RES.UI = (function () {
       case 'sign': return 'Read the sign';
       case 'stone': return 'Knock the stone (' + t.data.note + ')';
       case 'crates': return 'Listen at the crates';
+      case 'skep': return (RES.GAME.noise && RES.GAME.noise() >= 5.2) ? 'Too loud — stand still to murmur' : 'Murmur the news to the skep';
+      case 'scree': return 'Throw a stone to draw the hounds off';
+      case 'bough': {
+        const st = RES.GAME.boughState ? RES.GAME.boughState() : 'quiet';
+        if (st === 'off') return 'The iron-bough — Tomas has called it off';
+        if (st === 'gust') return 'Strike the iron-bough — the gust will cover it';
+        return 'Strike the chalked iron-bough';
+      }
       case 'coil': return 'Take the reverse-phase coil';
       case 'bossgate': return 'Approach the Casing';
       case 'shade': return 'Look closer at the cold spot';
@@ -351,7 +372,7 @@ RES.UI = (function () {
     if (!label) { el.prompt.classList.add('hidden'); return; }
     el.prompt.classList.remove('hidden');
     el.promptText.textContent = label;
-    el.promptKey.textContent = 'E';
+    el.promptKey.textContent = t.kind === 'skep' ? 'N' : 'E';
   }
 
   // ---------------------------------------------------------------- minimap & compass
@@ -396,7 +417,18 @@ RES.UI = (function () {
       return { x: 980, y: 470 };
     }
     if (stage === 4) return G.zoneKey === 'depot' ? { x: 980, y: 470 } : G.zoneKey === 'reach' ? { x: 2620, y: 1010 } : null;
-    if (stage >= 5) return G.zoneKey === 'deepgrove' ? { x: 1100, y: 700 } : G.zoneKey === 'reach' ? { x: 1900, y: 160 } : null;
+    if (stage >= 5 && stage < 13) {
+      if (G.zoneKey === 'rootvault') return { x: C.BOSS_GATE.pos[0], y: C.BOSS_GATE.pos[1] };
+      if (G.zoneKey === 'reach') return { x: 760, y: 2030 };
+      if (G.zoneKey === 'depot') return { x: 240, y: 960 };
+      return null;
+    }
+    if (stage >= 13) {
+      if (G.zoneKey === 'deepwoods') return { x: C.LIFTTANK.pos[0], y: C.LIFTTANK.pos[1] };
+      if (G.zoneKey === 'mausoleum') return { x: C.TOMBS.pos[0], y: C.TOMBS.pos[1] };
+      if (G.zoneKey === 'grove') return { x: 2920, y: 2100 };
+      return null;
+    }
     return null;
   }
 
@@ -664,7 +696,9 @@ RES.UI = (function () {
 
   function renderJournal() {
     const ids = Object.keys(G.quests);
-    return header('The chronicle', 'Journal', 'Every promise, kept or otherwise. The main chronicle is the Cantor\'s word; the rest are yours.') + (ids.length ? ids.map(id => {
+    const recap = RES.GAME.journalRecap ? RES.GAME.journalRecap() : null;
+    const recapCard = recap ? `<div class="journal-entry recap"><h3>${esc(recap.title)}</h3><div class="meta">the story so far</div><p>${esc(recap.text)}</p></div>` : '';
+    return header('The chronicle', 'Journal', 'Every promise, kept or otherwise. The main chronicle is the Cantor\'s word; the rest are yours.') + recapCard + (ids.length ? ids.map(id => {
       const def = C.QUESTS[id], q = G.quests[id];
       if (!def) return '';
       const stage = def.stages[Math.min(q.stage, def.stages.length - 1)];
@@ -718,7 +752,8 @@ RES.UI = (function () {
 
   function renderCodex() {
     const list = RES.GAME.codexList();
-    return header('What is known', 'Codex', 'The Reach, its powers and its people. Entries open as you meet them.') + `<div class="codex-grid">${list.map(c => `
+    const entered = list.filter(c => c.unlocked).length;
+    return header('What is known', 'Codex', 'The Reach, its powers and its people. Entries open as you meet them.') + `<p class="map-hint codex-progress">${entered} of ${list.length} entries in the chronicle. Main entries open in story order; side roads open as you walk them.</p><div class="codex-grid">${list.map(c => `
       <div class="codex-card${c.unlocked ? '' : ' locked'}"><h3>${esc(c.title)}</h3><p>${esc(c.unlocked ? c.body : 'Not yet entered in the chronicle. Walk further, and ask.')}</p></div>`).join('')}</div>`;
   }
 
@@ -733,9 +768,12 @@ RES.UI = (function () {
         </div>
         <div class="panel-card"><h3>Light</h3>
           <div class="opt-row"><div><b>Bloom</b><small>Lamp-halo and glass-glow</small></div><input type="checkbox" ${opts.bloom ? 'checked' : ''} data-opt="bloom"></div>
-          <div class="opt-row"><div><b>Weather</b><small>Leaves, petals, fireflies</small></div><input type="checkbox" ${opts.weather ? 'checked' : ''} data-opt="weather"></div>
+          <div class="opt-row"><div><b>Weather</b><small>Leaves, petals, fireflies, embers, motes</small></div><input type="checkbox" ${opts.weather ? 'checked' : ''} data-opt="weather"></div>
           <div class="opt-row"><div><b>Grain</b><small>The paper of the world</small></div><input type="checkbox" ${opts.grain ? 'checked' : ''} data-opt="grain"></div>
           <div class="opt-row"><div><b>Render scale</b><small>Higher is softer and sharper</small></div><select data-opt="scale"><option value=".75" ${opts.scale == .75 ? 'selected' : ''}>75%</option><option value="1" ${opts.scale == 1 ? 'selected' : ''}>100%</option><option value="1.25" ${opts.scale == 1.25 ? 'selected' : ''}>125%</option></select></div>
+          <div class="opt-row"><div><b>Adaptive resolution</b><small>Off by default; lower the canvas only when the frame rate slips</small></div><input type="checkbox" ${opts.auto !== false ? 'checked' : ''} data-opt="auto"></div>
+          <div class="opt-row"><div><b>Text size</b><small>Dialogue, journal, and ending text</small></div><select data-opt="textScale"><option value="1" ${opts.textScale == 1 ? 'selected' : ''}>100%</option><option value="1.15" ${opts.textScale == 1.15 ? 'selected' : ''}>115%</option><option value="1.3" ${opts.textScale == 1.3 ? 'selected' : ''}>130%</option></select></div>
+          <div class="opt-row"><div><b>Reduced motion</b><small>No shake, flashes, or sweeping camera moves; follows your system by default</small></div><input type="checkbox" ${opts.reducedMotion ? 'checked' : ''} data-opt="reducedMotion"></div>
         </div>
       </div>
       <div class="panel-card" style="margin-top:16px"><h3>The Hand</h3><div class="stat-list">${[
@@ -776,7 +814,7 @@ RES.UI = (function () {
         </div>
       </div>
       ${role ? `<button class="btn ghost small" data-m="coopleave">Leave together</button>` : ''}
-      <div class="coop-note">Co-op uses a direct peer-to-peer link. The host's world — its hour, weather, quests and battles — is shared. The guest's pack, skills and chronicle stay theirs. In battle, the host calls the commands for the line.</div>`;
+      <div class="coop-note">Co-op uses a direct peer-to-peer link. The host's world — its hour, weather, quests and battles — is shared. The guest's pack, skills and chronicle stay theirs. In battle, each traveller calls their own commands; the host's world resolves the line.</div>`;
   }
 
   // ---------------------------------------------------------------- menu actions
@@ -880,9 +918,10 @@ RES.UI = (function () {
     let v;
     if (t.type === 'checkbox') v = t.checked;
     else if (t.type === 'range') v = parseFloat(t.value);
-    else if (k === 'scale') v = parseFloat(t.value);
+    else if (k === 'scale' || k === 'textScale') v = parseFloat(t.value);
     else v = t.value;
     opts[k] = v;
+    if (k === 'auto') opts.autoOptIn = v;
     saveOptions(); applyOptions();
   }
 
@@ -936,7 +975,9 @@ RES.UI = (function () {
     const code = box ? box.value : '';
     const same = ($('same-device') && $('same-device').checked) || ($('same-device-menu') && $('same-device-menu').checked);
     const status = $('join-status'); if (status) status.textContent = 'Knocking…';
-    if (!G.player) RES.GAME.newGame('Guest', 'blade', {}, '#2f5a4a');
+    // A guest has a pack of their own; write it under the guest key so the
+    // host's chronicle in the other tab is never overwritten by joining.
+    if (!G.player) { G.net.role = 'guest'; RES.GAME.newGame('Guest', 'blade', {}, '#2f5a4a'); }
     try {
       await RES.NET.join(code, { transport: same ? 'bc' : 'peer' });
       if (status) status.textContent = 'Through the gate.';
@@ -994,7 +1035,7 @@ RES.UI = (function () {
       <div class="bt-top">
         <div class="bt-log" id="bt-log"></div>
         <div class="bt-centre"><div class="bt-round" id="bt-round">ROUND 1</div><div class="bt-order" id="bt-order"></div></div>
-        <div class="bt-boss hidden" id="bt-boss"><span>The Wearer</span><div class="bt-boss-track"><i id="bt-boss-fill"></i></div><em id="bt-boss-note"></em></div>
+        <div class="bt-boss hidden" id="bt-boss"><span id="bt-boss-name">The Wearer</span><div class="bt-boss-track"><i id="bt-boss-fill"></i></div><em id="bt-boss-note"></em></div>
       </div>
       <div class="bt-targets" id="bt-targets"></div>
       <div class="bt-bottom">
@@ -1007,7 +1048,7 @@ RES.UI = (function () {
     battleEls = {
       root: battleUI, log: $('bt-log'), round: $('bt-round'), order: $('bt-order'), targets: $('bt-targets'),
       party: $('bt-party'), cmd: $('bt-cmd'), banner: $('bt-banner'), bannerK: $('bt-banner-k'), bannerT: $('bt-banner-t'),
-      result: $('bt-result'), boss: $('bt-boss'), bossFill: $('bt-boss-fill'), bossNote: $('bt-boss-note'),
+      result: $('bt-result'), boss: $('bt-boss'), bossName: $('bt-boss-name'), bossFill: $('bt-boss-fill'), bossNote: $('bt-boss-note'),
     };
     battleUI.addEventListener('click', e => {
       const b = e.target.closest('[data-b]'); if (!b) return;
@@ -1029,8 +1070,10 @@ RES.UI = (function () {
     battleUI.classList.remove('hidden');
     battleEls.result.classList.add('hidden');
     battleEls.banner.classList.remove('hidden');
-    battleEls.bannerK.textContent = b.boss ? 'The Root-vault' : 'Cacophony';
-    battleEls.bannerT.textContent = b.boss ? 'THE WEARER' : b.foes.map(f => f.name).join(' · ');
+    const bossFoe = b.foes.find(f => f.boss);
+    const bossPlace = b.bossKind === 'golems' ? 'The Casing' : b.bossKind === 'aegis' ? 'The Cloister' : b.bossKind === 'weaver' ? 'The Catacombs' : b.bossKind === 'wearer' ? 'The Mausoleum' : 'The Root-vault';
+    battleEls.bannerK.textContent = b.boss ? bossPlace : 'Cacophony';
+    battleEls.bannerT.textContent = b.boss ? (bossFoe ? bossFoe.name.toUpperCase() : 'THE WEARER') : b.foes.map(f => f.name).join(' · ');
     battleEls.banner.style.animation = 'none'; void battleEls.banner.offsetWidth; battleEls.banner.style.animation = '';
     setTimeout(() => battleEls.banner.classList.add('hidden'), 2200);
     battleEls.cmd.classList.remove('hidden');
@@ -1080,7 +1123,8 @@ RES.UI = (function () {
       battleEls.boss.classList.toggle('hidden', !boss);
       if (boss) {
         battleEls.bossFill.style.width = pct(boss.hp, boss.maxHp) + '%';
-        battleEls.bossNote.textContent = boss.phase2 ? 'it has found its chorus' : 'it has been practising your voice';
+        if (battleEls.bossName) battleEls.bossName.textContent = boss.name;
+        battleEls.bossNote.textContent = b.bossPhase === 'steam' ? 'guard, or sing the fifth into the vent' : b.bossPhase === 'hymn' ? 'answer Hymn 9 with the Root Note' : b.bossPhase === 'threads' ? 'cut the threads before the voices answer' : b.bossPhase === 'second-voice' ? 'keep Lyra in the coda' : boss.phase2 ? 'it has found its chorus' : (boss.name === 'The Wearer' ? 'it has been practising your voice' : (b.bossKind === 'aegis' ? 'DEFEND THE SINGERS' : b.bossKind === 'weaver' ? 'the loom is still turning' : 'the Rite is holding its breath'));
       }
     }
   }
@@ -1090,22 +1134,36 @@ RES.UI = (function () {
   }
 
   function battleCommand(active) {
-    const b = G.battle; if (!b || !battleEls.cmd) return;
-    const hasItems = Object.keys(G.inv).some(id => { const it = RES.GAME.item(id); return (it.heal || it.voice) && G.inv[id] > 0; });
+    const b = G.battle; if (!b || !battleEls.cmd || !active) return;
+    const guestSeat = G.net.role === 'guest';
+    if (guestSeat && !active.isGuest) {
+      battleEls.cmd.innerHTML = `<div class="bt-who"><b>${esc(active.name)}</b><span>the line</span></div><div class="bt-wait">${esc(active.name)} is choosing. Your turn will come.</div>`;
+      return;
+    }
+    if (!guestSeat && active.isGuest) {
+      battleEls.cmd.innerHTML = `<div class="bt-who"><b>${esc(active.name)}</b><span>their command</span></div><div class="bt-wait">Waiting for ${esc(active.name)} to call their turn.</div>`;
+      return;
+    }
+    const hasItems = !guestSeat && Object.keys(G.inv).some(id => { const it = RES.GAME.item(id); return (it.heal || it.voice) && G.inv[id] > 0; });
     let buttons = [{ b: 'cmd:attack', k: 'Attack', t: 'Strike one foe' }];
     if (active.songs && active.songs.length) buttons.push({ b: 'cmd:song', k: 'Song', t: 'Voice of the Narrow' });
-    if (active.ability) buttons.push({ b: 'cmd:ability', k: 'Ability', t: active.abilityName || (active.ability === 'tending_chorus' ? 'Mend the line' : 'A heavier art') });
+    if (active.ability) {
+      const st = RES.GAME.abilityState(active);
+      const state = st.ready ? '' : st.cd > 0 ? ' · resting ' + st.cd : ' · not enough voice';
+      buttons.push({ b: 'cmd:ability', k: 'Ability', t: (active.abilityName || (active.ability === 'tending_chorus' ? 'Mend the line' : 'A heavier art')) + ' · ' + st.voice + ' voice' + state, disabled: !st.ready });
+    }
     if (hasItems) buttons.push({ b: 'cmd:item', k: 'Item', t: 'From the pack' });
     buttons.push({ b: 'cmd:guard', k: 'Guard', t: 'Take less; recover voice' });
-    buttons.push({ b: 'cmd:flee', k: 'Flee', t: b.boss ? 'No way out' : 'Break away', disabled: !!b.boss });
-    battleEls.cmd.innerHTML = `<div class="bt-who"><b>${esc(active.name)}</b><span>${active.isPlayer ? 'your command' : 'companion'}</span></div>${cmdButtons(buttons)}<div class="bt-foot">${esc(b.notice || 'Choose an action.')} <em>1–6</em></div>`;
+    if (!guestSeat) buttons.push({ b: 'cmd:flee', k: 'Flee', t: b.boss ? 'No way out' : 'Break away', disabled: !!b.boss });
+    const who = guestSeat ? 'your traveller' : active.isPlayer ? 'your command' : 'companion';
+    battleEls.cmd.innerHTML = `<div class="bt-who"><b>${esc(active.name)}</b><span>${who}</span></div>${cmdButtons(buttons)}<div class="bt-foot">${esc(b.notice || 'Choose an action.')} <em>1–${buttons.length}</em></div>`;
   }
 
   function battleSongMenu() {
     const b = G.battle, a = b.active;
     battleEls.cmd.innerHTML = `<div class="bt-who"><b>${esc(a.name)}</b><span>songs · ${Math.floor(a.voice)} voice</span></div>
       <div class="bt-list">${a.songs.map((id, i) => {
-        const s = RES.GAME.SONGS[id]; const cost = Math.round(s.cost * (G.skills.s_breath ? .8 : 1));
+        const s = RES.GAME.SONGS[id]; const cost = Math.round(s.cost * (G.net.role === 'guest' ? 1 : (G.skills.s_breath ? .8 : 1)) * (a.calling === 'cantor' ? .8 : 1));
         return `<button class="bt-row" data-b="song:${id}" ${a.voice < cost ? 'disabled' : ''}><b>${i + 1}</b><span>${esc(s.name)}<em>${esc(s.desc)}</em></span><i>${cost}</i></button>`;
       }).join('')}</div><div class="bt-foot"><button class="bt-back" data-b="back">← Back</button></div>`;
   }
@@ -1127,7 +1185,7 @@ RES.UI = (function () {
     battleEls.cmd.innerHTML = `<div class="bt-who"><b>${esc(b.active.name)}</b><span>${esc(b.notice || 'Choose a target')}</span></div>
       <div class="bt-list">${list.map((c, i) => `<button class="bt-row" data-b="target:${c.id}"><b>${i + 1}</b><span>${esc(c.name)}<em>${c.side === 'enemy' ? 'foe' : 'ally'} · ${Math.ceil(c.hp)} / ${c.maxHp}</em></span><i>${c.side === 'enemy' ? '⌖' : '+'}</i></button>`).join('')}</div>
       <div class="bt-foot"><button class="bt-back" data-b="back">← Back</button></div>`;
-    renderTargetMarkers(b, kind, list);
+    if (G.net.role !== 'guest') renderTargetMarkers(b, kind, list);
   }
 
   function renderTargetMarkers(b, kind, list) {
@@ -1182,6 +1240,7 @@ RES.UI = (function () {
     battleEls.cmd.innerHTML = '';
   }
   function battleEnd() {
+    E.audio.setBattle(false);
     if (battleUI) battleUI.classList.add('hidden');
     document.body.classList.remove('in-battle');
     if (battleEls.result) battleEls.result.classList.add('hidden');
@@ -1231,6 +1290,8 @@ RES.UI = (function () {
     const mv = MOVE_KEYS[k];
     if (mv) { G.input[mv] = true; e.preventDefault(); return; }
     if (k === 'e') { e.preventDefault(); RES.GAME.interact(); return; }
+    if (k === 'n') { e.preventDefault(); RES.GAME.murmur(); return; }
+    if (k === ' ') { e.preventDefault(); RES.GAME.startDodge(); return; }
     if (k === 'm') { e.preventDefault(); openMenu('map'); return; }
     if (k === 'j') { e.preventDefault(); openMenu('journal'); return; }
     if (k === 'i') { e.preventDefault(); openMenu('inventory'); return; }
@@ -1241,7 +1302,7 @@ RES.UI = (function () {
     if (k === 'p') { e.preventDefault(); openMenu('coop'); return; }
     if (k === 'o') { e.preventDefault(); openMenu('options'); return; }
     if (k === 'escape') { e.preventDefault(); openMenu(sel.tab || 'character'); return; }
-    if (k === 'q') { e.preventDefault(); toast('Songs are sung in the turn-based line. Press E on an enemy in the field to begin.', 'voice'); return; }
+    if (k === 'q') { e.preventDefault(); toast('Songs are sung in the turn-based line. Walk into a Cacophony to begin.', 'voice'); return; }
     if (k === 'f') { RES.GAME.companionCommand('follow'); return; }
     if (k === 'x') { RES.GAME.companionCommand('ability'); return; }
     if (k === '1') { RES.GAME.useItem('tonic'); return; }

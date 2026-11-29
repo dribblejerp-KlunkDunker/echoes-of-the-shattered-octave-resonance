@@ -82,8 +82,9 @@ RES.SPRITES = (function () {
   function combatPose(p, st) {
     const kind = st.action || '';
     const at = clamp(st.actionT || 0, 0, 1);
-    const dir = st.fx < -.15 ? -1 : 1;
-    const s = dir;
+    // drawCharacter already mirrors the whole paper puppet for a left-facing
+    // turn, so local +x is always forward here. Do not mirror the pose twice.
+    const s = 1;
     if (kind === 'cast') {
       const up = Math.sin(clamp(at * 1.15, 0, 1) * Math.PI);
       p.handR = [6 * s, p.chestY - 14 - up * 12];
@@ -384,7 +385,6 @@ RES.SPRITES = (function () {
   }
 
   function drawWeapon(g, kind, hx, hy, st, p, look) {
-    const dir = st.fx < -.15 ? -1 : 1;
     let ang;
     if (st.action && st.action !== 'guard' && st.action !== 'cast') {
       const at = clamp(st.actionT || 0, 0, 1);
@@ -393,7 +393,7 @@ RES.SPRITES = (function () {
     } else if (st.action === 'guard') ang = -.5;
     else ang = .55 + (p.moving ? Math.sin(p.ph) * .12 : 0);
 
-    g.save(); g.translate(hx, hy); g.rotate(ang); g.scale(dir, 1);
+    g.save(); g.translate(hx, hy); g.rotate(ang);
     const steel = look.steel || '#c9c3b2', hilt = look.hilt || '#3a2a1c', gold = '#a8863f';
     if (kind === 'sword' || kind === 'longsword' || kind === 'glassblade') {
       const len = kind === 'knife' ? 18 : kind === 'longsword' ? 40 : kind === 'glassblade' ? 44 : 34;

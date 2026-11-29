@@ -91,6 +91,7 @@ RES.PAINT = (function () {
       case 'stone': c = stoneTile(r, '#575349', '#8c8577', '#3a3730', 60); break;
       case 'stone_cold': c = stoneTile(r, '#454b50', '#727b80', '#2b3034', 40); break;
       case 'marble': c = marbleTile(r, '#8e829a', '#b7a9bd', '#6b6079', '#d9ccd6'); break;
+      case 'tomb': c = tombTile(r, '#4a4050', '#64566c', '#332c3b'); break;
       case 'brick': c = brickTile(r, '#4a3430', '#6d4b42', '#2f211f', '#8a6250'); break;
       case 'wood': c = plankTile(r, '#4a3424', '#6f4e33', '#312217'); break;
       case 'thatch': c = thatchTile(r, '#6d5a34', '#92804a', '#4d3f26'); break;
@@ -168,6 +169,44 @@ RES.PAINT = (function () {
     }
     for (let i = 0; i < 900; i++) { g.fillStyle = r() > .5 ? 'rgba(255,250,235,.05)' : 'rgba(0,0,0,.08)'; g.fillRect(r() * TILE, r() * TILE, 1 + r() * 2, 1 + r() * 2); }
     g.globalAlpha = 1; return c;
+  }
+  // Mausoleum flagstones: broad, quiet violet slabs rather than the
+  // tighter running bond used by the Reach's shared stone flooring.
+  function tombTile(r, base, hi, dark) {
+    const c = mk(TILE, TILE), g = c.getContext('2d');
+    const cell = 128;
+    g.fillStyle = dark; g.fillRect(0, 0, TILE, TILE);
+    for (let gy = 0; gy < TILE / cell; gy++) {
+      for (let gx = 0; gx < TILE / cell; gx++) {
+        const x = gx * cell, y = gy * cell;
+        const x0 = x + 3 + r() * 4, x1 = x + cell - 3 - r() * 4;
+        const y0 = y + 3 + r() * 4, y1 = y + cell - 3 - r() * 4;
+        g.beginPath();
+        g.moveTo(x0 + r() * 3, y0);
+        g.lineTo(x1, y0 + r() * 3);
+        g.lineTo(x1 - r() * 4, y1);
+        g.lineTo(x0, y1 - r() * 3);
+        g.closePath();
+        g.fillStyle = pick(r, [base, shade(base, .05), shade(base, -.05), shade(hi, -.12), hi]);
+        g.fill();
+        g.strokeStyle = 'rgba(22,17,27,.55)'; g.lineWidth = 3; g.stroke();
+        g.strokeStyle = rgba(hi, .16); g.lineWidth = 1.2;
+        g.beginPath(); g.moveTo(x0 + 5, y0 + 4); g.lineTo(x1 - 5, y0 + 4); g.stroke();
+        for (let i = 0; i < 3; i++) {
+          g.fillStyle = rgba(pick(r, [hi, dark, base]), .05 + r() * .06);
+          g.beginPath();
+          g.ellipse(x + 22 + r() * (cell - 44), y + 20 + r() * (cell - 40), 8 + r() * 28, 5 + r() * 18, r() * 6, 0, 6.3);
+          g.fill();
+        }
+      }
+    }
+    for (let i = 0; i < 7; i++) {
+      const x = r() * TILE, y = r() * TILE;
+      g.strokeStyle = 'rgba(34,27,42,.22)'; g.lineWidth = .8 + r() * 1.2;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + (r() - .5) * 14, y + 8 + r() * 18); g.stroke();
+    }
+    grain(g, TILE, TILE, .045, 2, r);
+    return c;
   }
   function marbleTile(r, base, hi, dark, vein) {
     const c = mk(TILE, TILE), g = c.getContext('2d');
@@ -250,6 +289,19 @@ RES.PAINT = (function () {
   }
 
   // ---------------------------------------------------------------- ground
+  // One table for a zone's ground: base flood, wet-in-wet tones, surface wash.
+  const DEFAULT_TONES = ['#6a6536', '#464c2c', '#7c7444', '#555a30'];
+  const BIOMES = {
+    town: { base: '#59613c', wash: 'grass' },
+    meadow: { base: '#686a3a', wash: 'grass_dry' },
+    grove: { base: '#46554f', wash: 'marble', tones: ['#6b6470', '#33443f', '#4a5a52', '#7c6f80'] },
+    deep: { base: '#2c362b', wash: 'grass_dark', tones: ['#1b241c', '#3a4430', '#2b3627', '#4a523a'] },
+    depot: { base: '#423e37', wash: 'stone_cold' },
+    quarry: { base: '#5f5946', wash: 'stone' },
+    vault: { base: '#2b241c', wash: 'cobble_warm', tones: ['#1b1813', '#3a2d20', '#4c3b27', '#1d2b24'] },
+    silver: { base: '#3c4a42', wash: 'grass_dark', tones: ['#1b2420', '#33423a', '#56665b', '#8b9a8d'] },
+    tomb: { base: '#3d3544', wash: 'tomb', tones: ['#2a2730', '#4a4050', '#64566c', '#8b7a90'] },
+  };
   // spec: { zone, w, h, scale, biome, roads:[{pts,width,kind}], plazas:[...],
   //         water:[{x,y,w,h,rx,ry}], patches:[...], scatter, seed }
   function paintGround(spec) {
@@ -258,12 +310,13 @@ RES.PAINT = (function () {
     const c = mk(W, H), g = c.getContext('2d');
     const r = rng(spec.seed || 7);
     const biome = spec.biome || 'meadow';
-    const base = { town: '#59613c', meadow: '#686a3a', grove: '#46554f', deep: '#2c362b', depot: '#423e37', quarry: '#5f5946' }[biome] || '#59613c';
-    g.fillStyle = base; g.fillRect(0, 0, W, H);
+    const B = BIOMES[biome] || BIOMES.meadow;
+    g.fillStyle = B.base; g.fillRect(0, 0, W, H);
 
     // broad tonal fields, painted wet-in-wet
+    const tones = B.tones || DEFAULT_TONES;
     for (let i = 0; i < 150; i++) {
-      const col = pick(r, biome === 'grove' ? ['#6b6470', '#33443f', '#4a5a52', '#7c6f80'] : biome === 'deep' ? ['#1b241c', '#3a4430', '#2b3627', '#4a523a'] : ['#6a6536', '#464c2c', '#7c7444', '#555a30']);
+      const col = pick(r, tones);
       blob(g, r() * W, r() * H, 40 + r() * 260, 30 + r() * 170, col, .05 + r() * .1, r() * 6);
     }
 
@@ -282,14 +335,52 @@ RES.PAINT = (function () {
         g.fillStyle = g.createPattern(wtr, 'repeat'); g.fillRect(-2000, -2000, 4000, 4000); g.restore();
       }
       g.restore();
-    }
-    if (biome === 'deep') {
+    } else if (biome === 'deep') {
       // a ring path and pale mushrooms
       g.strokeStyle = 'rgba(120,116,84,.2)'; g.lineWidth = 26 * S;
       g.beginPath(); g.arc(W * .5, H * .55, Math.min(W, H) * .26, 0, 6.3); g.stroke();
+    } else if (biome === 'vault') {
+      // roots pushed through the floor, and the pale glass running with them
+      g.lineCap = 'round';
+      for (let i = 0; i < 9; i++) {
+        const x0 = r() * W, y0 = r() * H;
+        g.strokeStyle = i % 3 ? 'rgba(92,68,40,.16)' : 'rgba(180,140,86,.11)';
+        g.lineWidth = (2 + r() * 9) * S;
+        g.beginPath(); g.moveTo(x0, y0);
+        g.bezierCurveTo(x0 + (r() - .5) * 260 * S, y0 + (r() - .5) * 140 * S, x0 + (r() - .5) * 420 * S, y0 + (r() - .5) * 180 * S, x0 + (r() - .5) * 620 * S, y0 + (r() - .5) * 240 * S);
+        g.stroke();
+      }
+      for (let i = 0; i < 24; i++) blob(g, r() * W, r() * H, (4 + r() * 16) * S, (2 + r() * 8) * S, '#8ee6d2', .05 + r() * .06, r() * 6);
+    } else if (biome === 'silver') {
+      // long pale trunks and a low silver haze over the water
+      g.save(); g.globalCompositeOperation = 'screen';
+      for (let i = 0; i < 10; i++) {
+        g.fillStyle = 'rgba(206,224,214,' + (.008 + r() * .016) + ')';
+        g.fillRect(r() * W, 0, (3 + r() * 14) * S, H);
+      }
+      g.restore();
+      for (let i = 0; i < 10; i++) blob(g, r() * W, r() * H, (20 + r() * 90) * S, (8 + r() * 30) * S, '#b9d0c8', .025 + r() * .04, r() * 6);
+    } else if (biome === 'tomb') {
+      // concentric marble soundings under the choir floor
+      g.strokeStyle = 'rgba(224,214,238,.07)'; g.lineWidth = 2 * S;
+      for (let i = 1; i <= 5; i++) { g.beginPath(); g.ellipse(W * .5, H * .54, i * 95 * S, i * 62 * S, 0, 0, 6.3); g.stroke(); }
     }
 
-    // roads and plazas
+    // the ground wash goes down first; the walking line stays on top
+    const wash = B.wash || 'grass_dry';
+    g.globalAlpha = .34; g.fillStyle = g.createPattern(tex(wash), 'repeat');
+    g.fillRect(0, 0, W, H); g.globalAlpha = 1;
+
+    // plazas first, then the path over them
+    for (const pz of spec.plazas || []) {
+      g.save();
+      const x = pz.x * S, y = pz.y * S, rx = pz.rx * S, ry = (pz.ry || pz.rx) * S;
+      g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 6.3); g.clip();
+      g.fillStyle = g.createPattern(tex(pz.kind || 'cobble'), 'repeat'); g.fillRect(x - rx, y - ry, rx * 2, ry * 2);
+      g.globalAlpha = .2; g.fillStyle = '#2a231a'; for (let i = 0; i < 40; i++) { g.beginPath(); g.ellipse(x + (r() - .5) * rx * 2, y + (r() - .5) * ry * 2, 8 + r() * 50, 4 + r() * 20, r() * 3, 0, 6.3); g.fill(); }
+      g.restore();
+      g.strokeStyle = 'rgba(210,190,150,.12)'; g.lineWidth = 2; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 6.3); g.stroke();
+    }
     for (const rd of spec.roads || []) {
       g.save();
       const pts = rd.pts.map(p => [p[0] * S, p[1] * S]);
@@ -303,26 +394,13 @@ RES.PAINT = (function () {
       g.strokeStyle = rd.kind === 'cobble' ? 'rgba(70,64,52,.9)' : 'rgba(96,79,52,.6)';
       g.lineWidth = (rd.width || 70) * S * 1.16; g.stroke();
       const t = tex(rd.kind || 'dirt');
-      g.fillStyle = g.createPattern(t, 'repeat');
-      g.globalAlpha = rd.kind === 'cobble' ? .82 : .5;
-      g.lineWidth = (rd.width || 70) * S; g.strokeStyle = 'rgba(0,0,0,0)';
-      g.stroke(); // path already set
+      g.strokeStyle = g.createPattern(t, 'repeat');
+      g.globalAlpha = rd.kind === 'cobble' ? .82 : .58;
+      g.lineWidth = (rd.width || 70) * S;
+      g.stroke(); // paint the path with its own surface
       g.globalAlpha = 1;
       g.restore();
     }
-    for (const pz of spec.plazas || []) {
-      g.save();
-      const x = pz.x * S, y = pz.y * S, rx = pz.rx * S, ry = (pz.ry || pz.rx) * S;
-      g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 6.3); g.clip();
-      g.fillStyle = g.createPattern(tex(pz.kind || 'cobble'), 'repeat'); g.fillRect(x - rx, y - ry, rx * 2, ry * 2);
-      g.globalAlpha = .2; g.fillStyle = '#2a231a'; for (let i = 0; i < 40; i++) { g.beginPath(); g.ellipse(x + (r() - .5) * rx * 2, y + (r() - .5) * ry * 2, 8 + r() * 50, 4 + r() * 20, r() * 3, 0, 6.3); g.fill(); }
-      g.restore();
-      g.strokeStyle = 'rgba(210,190,150,.12)'; g.lineWidth = 2; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 6.3); g.stroke();
-    }
-
-    // grass/paving wash over everything, broken by the roads
-    g.globalAlpha = .34; g.fillStyle = g.createPattern(tex(biome === 'town' ? 'grass' : biome === 'grove' ? 'marble' : biome === 'quarry' ? 'stone' : biome === 'depot' ? 'stone_cold' : biome === 'deep' ? 'grass_dark' : 'grass_dry'), 'repeat');
-    g.fillRect(0, 0, W, H); g.globalAlpha = 1;
 
     // dappled light and damp
     for (let i = 0; i < 500; i++) {
@@ -349,6 +427,18 @@ RES.PAINT = (function () {
       } else if (biome === 'deep') {
         if (kind < .5) stroke(g, x, y, 2 + r() * 8, -1.3 + r() * .5, .6 + r(), pick(r, ['#41503a', '#2e3a2c', '#5b6544']), .2 + r() * .35, .1);
         else if (kind < .6) { g.fillStyle = 'rgba(190,200,150,.18)'; g.beginPath(); g.arc(x, y, .8 + r() * 1.6, 0, 6.3); g.fill(); }
+      } else if (biome === 'vault') {
+        if (kind < .45) stroke(g, x, y, 2 + r() * 9, -1.5 + r() * .8, .5 + r(), pick(r, ['#4a3622', '#6a4c2c', '#2e2a20']), .18 + r() * .3, .16);
+        else if (kind < .7) { g.fillStyle = 'rgba(142,230,210,.16)'; g.beginPath(); g.arc(x, y, .8 + r() * 2.2, 0, 6.3); g.fill(); }
+        else { g.fillStyle = 'rgba(10,10,8,.24)'; g.fillRect(x, y, 1 + r() * 4, 1 + r() * 2); }
+      } else if (biome === 'silver') {
+        if (kind < .5) { g.fillStyle = pick(r, ['rgba(107,127,117,.12)', 'rgba(82,104,95,.12)', 'rgba(139,157,145,.1)']); g.beginPath(); g.ellipse(x, y, .8 + r() * 2.2, .4 + r() * 1.2, r() * 3, 0, 6.3); g.fill(); }
+        else if (kind < .62) { g.fillStyle = 'rgba(226,238,228,.09)'; g.beginPath(); g.arc(x, y, .6 + r() * 1.1, 0, 6.3); g.fill(); }
+        else { g.fillStyle = 'rgba(20,30,26,.2)'; g.beginPath(); g.ellipse(x, y, 1 + r() * 3, .6 + r() * 1.6, r() * 3, 0, 6.3); g.fill(); }
+      } else if (biome === 'tomb') {
+        if (kind < .48) { g.fillStyle = 'rgba(226,218,238,.17)'; g.fillRect(x, y, 1 + r() * 2.5, 1); }
+        else if (kind < .72) { g.fillStyle = 'rgba(30,26,36,.22)'; g.beginPath(); g.ellipse(x, y, 1 + r() * 3, .6 + r() * 1.8, r() * 3, 0, 6.3); g.fill(); }
+        else { g.fillStyle = 'rgba(180,166,202,.12)'; g.beginPath(); g.arc(x, y, .8 + r() * 2.4, 0, 6.3); g.fill(); }
       } else {
         if (kind < .62) stroke(g, x, y, 2 + r() * 9, -1.15 + r() * .5, .7 + r(), pick(r, ['#8b8248', '#6a6a36', '#a59a58', '#4f542e']), .18 + r() * .34, .12);
         else if (kind < .72) { g.fillStyle = 'rgba(220,200,150,.2)'; g.beginPath(); g.arc(x, y, .8 + r() * 1.1, 0, 6.3); g.fill(); }
@@ -601,6 +691,18 @@ RES.PAINT = (function () {
   function prop(kind, opts) {
     const o = opts || {};
     const r = rng(o.seed || 11);
+    // Root props are painted past their own edges; fade the four sides instead
+    // of letting the canvas cut them off.
+    const feather = (g, w, h, xIn, yIn) => {
+      g.globalCompositeOperation = 'destination-in';
+      const hf = g.createLinearGradient(0, 0, w, 0);
+      hf.addColorStop(0, 'rgba(0,0,0,0)'); hf.addColorStop(xIn, 'rgba(0,0,0,1)'); hf.addColorStop(1 - xIn, 'rgba(0,0,0,1)'); hf.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = hf; g.fillRect(0, 0, w, h);
+      const vf = g.createLinearGradient(0, 0, 0, h);
+      vf.addColorStop(0, 'rgba(0,0,0,0)'); vf.addColorStop(yIn, 'rgba(0,0,0,1)'); vf.addColorStop(1, 'rgba(0,0,0,1)');
+      g.fillStyle = vf; g.fillRect(0, 0, w, h);
+      g.globalCompositeOperation = 'source-over';
+    };
     switch (kind) {
       case 'well': {
         const c = mk(150, 170), g = c.getContext('2d');
@@ -767,6 +869,44 @@ RES.PAINT = (function () {
         g.fillStyle = '#ffd98a'; g.beginPath(); g.moveTo(38, 88); g.quadraticCurveTo(46, 64, 53, 86); g.closePath(); g.fill();
         return { canvas: c, ax: 48, ay: 134, light: [48, 66, 240, '#ff9a4a'], shadow: [50, 10] };
       }
+      case 'root_cluster': {
+        const c = mk(300, 180), g = c.getContext('2d');
+        g.fillStyle = 'rgba(0,0,0,.42)'; g.beginPath(); g.ellipse(150, 168, 132, 18, 0, 0, 6.3); g.fill();
+        // broken floor slabs
+        g.fillStyle = '#3b352e'; g.beginPath(); g.moveTo(38, 160); g.lineTo(58, 128); g.lineTo(108, 136); g.lineTo(126, 162); g.closePath(); g.fill();
+        g.fillStyle = '#4b4438'; g.beginPath(); g.moveTo(190, 160); g.lineTo(204, 120); g.lineTo(258, 126); g.lineTo(274, 160); g.closePath(); g.fill();
+        // roots crossing the slabs
+        g.lineCap = 'round';
+        for (let i = 0; i < 9; i++) {
+          const y = 136 + (i % 3) * 9;
+          g.strokeStyle = i % 4 ? '#3a2a1c' : '#5d452c'; g.lineWidth = 8 + (i % 3) * 4;
+          g.beginPath(); g.moveTo(10 + r() * 24, y);
+          g.bezierCurveTo(80, y - 34 - r() * 16, 206, y + 18 + r() * 16, 290 - r() * 20, y - 8 - r() * 16);
+          g.stroke();
+        }
+        // glass in the root seams
+        for (let i = 0; i < 7; i++) {
+          g.strokeStyle = 'rgba(142,230,210,.42)'; g.lineWidth = 1.3;
+          g.beginPath(); g.moveTo(50 + r() * 200, 132 + r() * 24); g.lineTo(58 + r() * 190, 118 + r() * 28); g.stroke();
+        }
+        g.fillStyle = 'rgba(142,230,210,.13)'; g.beginPath(); g.ellipse(150, 140, 58, 14, 0, 0, 6.3); g.fill();
+        feather(g, 300, 180, .1, .14);
+        return { canvas: c, ax: 150, ay: 170, light: [150, 138, 170, '#8ee6d2'], shadow: [164, 18] };
+      }
+      case 'hush_lamp': {
+        const c = mk(96, 190), g = c.getContext('2d');
+        g.fillStyle = 'rgba(0,0,0,.35)'; g.beginPath(); g.ellipse(48, 180, 26, 7, 0, 0, 6.3); g.fill();
+        g.fillStyle = '#3a302a'; g.fillRect(43, 88, 10, 90);
+        g.fillStyle = '#5a4a3a'; g.fillRect(32, 174, 32, 8);
+        g.strokeStyle = '#a8863f'; g.lineWidth = 3; g.beginPath(); g.arc(48, 96, 21, .2, 2.94); g.stroke();
+        g.fillStyle = '#1d1b20'; g.fillRect(30, 50, 36, 46);
+        g.strokeStyle = '#a8863f'; g.lineWidth = 2; g.strokeRect(30, 50, 36, 46);
+        g.fillStyle = 'rgba(192,166,255,.8)'; g.fillRect(35, 56, 26, 34);
+        g.fillStyle = 'rgba(236,226,255,.95)'; g.fillRect(41, 62, 14, 22);
+        g.fillStyle = '#5a4a3a'; g.beginPath(); g.moveTo(26, 50); g.lineTo(48, 30); g.lineTo(70, 50); g.closePath(); g.fill();
+        g.strokeStyle = '#a8863f'; g.lineWidth = 2; g.beginPath(); g.arc(48, 30, 4, 0, 6.3); g.stroke();
+        return { canvas: c, ax: 48, ay: 184, light: [48, 72, 230, '#c0a6ff'], shadow: [42, 10] };
+      }
       case 'crate_stack': {
         const a = prop('crate', { seed: 3 }), b = prop('barrel', { seed: 4 });
         const c = mk(170, 130), g = c.getContext('2d');
@@ -816,6 +956,96 @@ RES.PAINT = (function () {
         g.fillStyle = '#2a2118'; g.beginPath(); g.moveTo(110, 188); g.lineTo(130, 96); g.lineTo(150, 188); g.closePath(); g.fill();
         g.strokeStyle = 'rgba(30,24,16,.6)'; g.lineWidth = 2; g.beginPath(); g.moveTo(130, 34); g.lineTo(130, 12); g.stroke();
         return { canvas: c, ax: 130, ay: 194, shadow: [170, 16] };
+      }
+      case 'skep': {
+        const c = mk(84, 92), g = c.getContext('2d');
+        g.fillStyle = 'rgba(0,0,0,.3)'; g.beginPath(); g.ellipse(42, 84, 28, 7, 0, 0, 6.3); g.fill();
+        g.fillStyle = '#4a3a24'; g.fillRect(34, 68, 16, 18);
+        g.fillStyle = '#b99a58'; g.beginPath(); g.moveTo(10, 70); g.quadraticCurveTo(8, 34, 42, 20); g.quadraticCurveTo(76, 34, 74, 70); g.closePath(); g.fill();
+        g.strokeStyle = 'rgba(90,68,32,.55)'; g.lineWidth = 1.4;
+        for (let y = 34; y < 70; y += 7) { g.beginPath(); g.moveTo(12, y); g.quadraticCurveTo(42, y + 4, 72, y); g.stroke(); }
+        g.fillStyle = '#2a2016'; g.beginPath(); g.ellipse(42, 64, 7, 4, 0, 0, 6.3); g.fill();
+        g.fillStyle = 'rgba(255,230,170,.35)'; for (let i = 0; i < 5; i++) { g.beginPath(); g.arc(30 + r() * 24, 38 + r() * 18, 1.4, 0, 6.3); g.fill(); }
+        return { canvas: c, ax: 42, ay: 88, shadow: [44, 10] };
+      }
+      case 'scree': {
+        const c = mk(132, 78), g = c.getContext('2d');
+        g.fillStyle = 'rgba(0,0,0,.3)'; g.beginPath(); g.ellipse(66, 66, 46, 10, 0, 0, 6.3); g.fill();
+        g.fillStyle = 'rgba(54,48,36,.2)'; g.beginPath(); g.ellipse(66, 62, 48, 13, 0, 0, 6.3); g.fill();
+        const pal = ['#716d62', '#898477', '#5d5b52', '#9a9385', '#7c7668'];
+        const stones = [
+          { x: 50, y: 55, s: 15, sides: 6 },
+          { x: 78, y: 52, s: 13, sides: 5 },
+        ];
+        for (let i = 0; i < 15; i++) {
+          stones.push({ x: 16 + r() * 100, y: 38 + r() * 26, s: 4.5 + r() * 9, sides: 5 + ((r() * 3) | 0) });
+        }
+        stones.sort((a, b) => a.y - b.y);
+        for (const st of stones) {
+          const rot = r() * 6.28, pts = [];
+          for (let k = 0; k < st.sides; k++) {
+            const a = rot + k / st.sides * 6.283, rad = st.s * (.72 + r() * .38);
+            pts.push([st.x + Math.cos(a) * rad, st.y + Math.sin(a) * rad * .62]);
+          }
+          g.beginPath(); g.moveTo(pts[0][0], pts[0][1]);
+          for (let k = 1; k < pts.length; k++) g.lineTo(pts[k][0], pts[k][1]);
+          g.closePath();
+          g.fillStyle = pick(r, pal); g.fill();
+          g.strokeStyle = 'rgba(34,31,26,.62)'; g.lineWidth = 1.3; g.stroke();
+          g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); g.lineTo(pts[1][0], pts[1][1]); g.lineTo(pts[2][0], pts[2][1]);
+          g.strokeStyle = 'rgba(216,210,196,.2)'; g.lineWidth = 1; g.stroke();
+        }
+        for (let i = 0; i < 12; i++) {
+          const x = 14 + r() * 104, y = 48 + r() * 20, s = 1.5 + r() * 3;
+          g.fillStyle = pick(r, pal); g.beginPath();
+          g.moveTo(x, y - s); g.lineTo(x + s * .9, y); g.lineTo(x - s * .2, y + s * .7); g.closePath(); g.fill();
+        }
+        g.fillStyle = 'rgba(82,100,58,.22)';
+        for (let i = 0; i < 8; i++) { g.beginPath(); g.ellipse(24 + r() * 84, 60 + r() * 8, 2 + r() * 4, 1 + r() * 2, r() * 3, 0, 6.3); g.fill(); }
+        return { canvas: c, ax: 66, ay: 70 };
+      }
+      case 'stump': {
+        const c = mk(96, 62), g = c.getContext('2d');
+        g.fillStyle = 'rgba(0,0,0,.3)'; g.beginPath(); g.ellipse(48, 56, 34, 7, 0, 0, 6.3); g.fill();
+        g.fillStyle = '#4a3520'; g.fillRect(26, 20, 44, 36);
+        g.fillStyle = '#8a6a42'; g.beginPath(); g.ellipse(48, 20, 24, 9, 0, 0, 6.3); g.fill();
+        g.strokeStyle = 'rgba(60,40,20,.6)'; g.lineWidth = 1.2; for (let i = 0; i < 4; i++) { g.beginPath(); g.ellipse(48, 20, 6 + i * 4, 2.5 + i * 1.6, 0, 0, 6.3); g.stroke(); }
+        return { canvas: c, ax: 48, ay: 58, shadow: [50, 8] };
+      }
+      case 'root_barrier': {
+        const w = o.w || 440, h = o.h || 220;
+        const c = mk(w, h), g = c.getContext('2d');
+        g.fillStyle = 'rgba(0,0,0,.46)'; g.beginPath(); g.ellipse(w / 2, h - 14, w * .44, 16, 0, 0, 6.3); g.fill();
+        // broken paving under the tangle
+        g.fillStyle = '#3b342b';
+        g.beginPath(); g.moveTo(w * .08, h - 12); g.lineTo(w * .18, h - 42); g.lineTo(w * .36, h - 32); g.lineTo(w * .43, h - 8); g.closePath(); g.fill();
+        g.fillStyle = '#4b4234';
+        g.beginPath(); g.moveTo(w * .58, h - 8); g.lineTo(w * .67, h - 38); g.lineTo(w * .9, h - 30); g.lineTo(w * .94, h - 10); g.closePath(); g.fill();
+        // roots crossing the way
+        g.lineCap = 'round';
+        for (let i = 0; i < 14; i++) {
+          const y = h * .46 + i * 5 + r() * 10;
+          g.strokeStyle = i % 4 ? pick(r, ['#3a2a1c', '#4b3622', '#2e2419']) : '#6a4e31';
+          g.lineWidth = 6 + r() * 11;
+          g.beginPath(); g.moveTo(-16, y + (r() - .5) * 20);
+          g.bezierCurveTo(w * .25, y - 42 - r() * 24, w * .7, y + 28 + r() * 24, w + 16, y - 4 - r() * 18);
+          g.stroke();
+        }
+        // hanging tendrils
+        for (let i = 0; i < 11; i++) {
+          const x = w * .08 + r() * w * .84, y = h * .5 + r() * 22;
+          g.strokeStyle = 'rgba(52,38,24,' + (.5 + r() * .35) + ')'; g.lineWidth = 2 + r() * 4;
+          g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + 8 + r() * 18, y + 30, x + (r() - .5) * 24, y + 64 + r() * 34); g.stroke();
+        }
+        // glass caught in the seams
+        for (let i = 0; i < 9; i++) {
+          g.strokeStyle = 'rgba(142,230,210,.42)'; g.lineWidth = 1.2 + r() * 1.4;
+          g.beginPath(); g.moveTo(w * .05 + r() * w * .8, h * .5 + r() * 36); g.lineTo(w * .1 + r() * w * .78, h * .48 + r() * 34); g.stroke();
+        }
+        g.fillStyle = 'rgba(142,230,210,.1)'; g.beginPath(); g.ellipse(w / 2, h * .6, w * .25, 16, 0, 0, 6.3); g.fill();
+        // feather the cut edges
+        feather(g, w, h, .12, .16);
+        return { canvas: c, ax: w / 2, ay: h - 10, light: [w / 2, h * .58, 260, '#8ee6d2'], shadow: [w * .6, 16] };
       }
       case 'hedge_segment': {
         const w = o.w || 500, h = o.h || 300;

@@ -1,11 +1,12 @@
 // ============================================================
 //  world2d.js — the Reach, composed in two dimensions.
 //
-//  Six zones, each painted once at load and then inhabited: Oakhaven
+//  Eight zones, each painted once at load and then inhabited: Oakhaven
 //  inside its thorn wall, the Long Common and its quarry, Depot Three,
-//  the drowned marble of Whisper-Grove, and the Deep Grove where the
-//  Casing waits. Objects are y-sorted by their base so a traveller can
-//  pass behind a roof, through a doorway, or under a willow.
+//  the Root-vault under the works, the drowned marble of Whisper-Grove,
+//  the Deep Woods and the Mausoleum of Chords, and Greenroot's optional
+//  Deep Grove. Objects are y-sorted by their base so a traveller can pass
+//  behind a roof, through a doorway, or under a willow.
 // ============================================================
 'use strict';
 
@@ -34,6 +35,16 @@ RES.WORLD = (function () {
   }
   function addCircle(zone, x, y, r, kind) {
     zone.colliders.push({ type: 'circle', x, y, r, kind });
+  }
+  function stoneBox(zone, x, y, w, h, opts) {
+    const o = opts || {};
+    const c = P.mk(w, h), g = c.getContext('2d');
+    g.fillStyle = o.base || '#35322c'; g.fillRect(0, 0, w, h);
+    g.globalAlpha = .55; g.fillStyle = g.createPattern(P.tex(o.tex || 'stone_cold'), 'repeat'); g.fillRect(0, 0, w, h); g.globalAlpha = 1;
+    g.fillStyle = 'rgba(8,10,8,.42)'; g.fillRect(0, h - 18, w, 18);
+    g.strokeStyle = 'rgba(150,140,118,.18)'; g.lineWidth = 2; g.strokeRect(1, 1, w - 2, h - 2);
+    add(zone, 'wall', { canvas: c, ax: w / 2, ay: h }, x, y, { name: o.name || 'a wall' });
+    addCollider(zone, x, y - h / 2, w, h, 'wall');
   }
 
   // ---------------------------------------------------------------- elements
@@ -131,6 +142,9 @@ RES.WORLD = (function () {
       [2600, 1280, 220, 'timber'], [400, 960, 220, 'timber'],
     ];
     for (const [x, y, w, st] of extras) house(z, x, y, w, { wallH: 130 + r() * 40, roofH: 80 + r() * 30, style: st, windows: 2, seed: x + y });
+    // Cooper's Row, and Ada Pellow's door
+    house(z, 1130, 1900, 220, { name: "Ada Pellow's door", wallH: 120, roofH: 76, windows: 1, roof: '#4b3f2c', seed: 1130 + 1900 });
+    prop(z, 'signpost', 1005, 1930, { solid: true, radius: 9, text: "COOPER'S ROW" });
     // square furniture
     prop(z, 'well', 1500, 1180, { solid: true, radius: 40, name: 'The square well' });
     prop(z, 'stall', 1320, 1080, { solid: true, radius: 42, cloth: '#6b3a2a', name: "Bettany's stall" });
@@ -149,6 +163,13 @@ RES.WORLD = (function () {
     prop(z, 'flowerbed', 1300, 1250, {});
     prop(z, 'flowerbed', 1760, 1300, {});
     prop(z, 'brazier', 1510, 980, { solid: true, radius: 12, name: 'A brazier' });
+    // the three skeps of Telling the Bees, and the mill's sacking of fleece
+    for (const s of C.SKEPS) {
+      prop(z, 'skep', s.pos[0], s.pos[1], { solid: true, radius: 12, name: s.name });
+      z.interact.push({ kind: 'skep', x: s.pos[0], y: s.pos[1], r: 66, data: s });
+    }
+    prop(z, 'crate', C.FLEECE.pos[0], C.FLEECE.pos[1], { solid: true, radius: 18, name: C.FLEECE.name, seed: 902 });
+    z.interact.push({ kind: 'fleece', x: C.FLEECE.pos[0], y: C.FLEECE.pos[1], r: 66, data: C.FLEECE });
     // lamps
     for (const [x, y] of [[1500, 1150], [1190, 1540], [1465, 300], [1690, 1080], [1290, 1080], [1860, 1440], [2350, 780], [1080, 920], [1600, 1620]]) {
       prop(z, 'lamp', x, y - 4, { solid: true, radius: 8 });
@@ -241,6 +262,13 @@ RES.WORLD = (function () {
     // survey camp
     prop(z, 'tent', 1240, 980, { solid: true, radius: 36, name: 'An Office survey camp' });
     prop(z, 'crate_stack', 1340, 1020, { solid: true, radius: 28 });
+    // Tomas's timber wagon and the chalked iron-bough
+    prop(z, 'cart', C.WAGON.pos[0], C.WAGON.pos[1], { solid: true, radius: 52, name: C.WAGON.name });
+    z.interact.push({ kind: 'wagon', x: C.WAGON.pos[0], y: C.WAGON.pos[1], r: 84, data: C.WAGON });
+    tree(z, C.BOUGH.pos[0], C.BOUGH.pos[1], 'oak', 1.18, 3050);
+    z.interact.push({ kind: 'bough', x: C.BOUGH.pos[0], y: C.BOUGH.pos[1], r: 82, data: C.BOUGH });
+    prop(z, 'scree', C.SCREE.pos[0], C.SCREE.pos[1], { name: C.SCREE.name, seed: 417 });
+    z.interact.push({ kind: 'scree', x: C.SCREE.pos[0], y: C.SCREE.pos[1], r: 60, data: C.SCREE });
     // the marble arch to Whisper-Grove
     const arch = (() => {
       const c = P.mk(420, 360), g = c.getContext('2d');
@@ -263,6 +291,8 @@ RES.WORLD = (function () {
     z.interact.push({ kind: 'gate', x: 3540, y: 2360, r: 70, data: C.GATES[4] });
     z.interact.push({ kind: 'gate', x: 1900, y: 2780, r: 80, data: C.GATES[1] });
     z.interact.push({ kind: 'gate', x: 560, y: 2110, r: 80, data: C.GATES[2] });
+    prop(z, 'signpost', 760, 1980, { solid: true, radius: 9, text: 'ROOT-VAULT LIFT' });
+    z.interact.push({ kind: 'gate', x: 760, y: 2030, r: 80, data: C.GATES[8] });
     z.interact.push({ kind: 'gate', x: 1900, y: 380, r: 90, data: C.GATES[6] });
     z.interact.push({ kind: 'lamp', x: 1900, y: 2620, r: 64 });
     z.interact.push({ kind: 'lamp', x: 2610, y: 1120, r: 64 });
@@ -289,6 +319,7 @@ RES.WORLD = (function () {
       return { canvas: c, ax: 950, ay: 500, light: [950, 120, 900, '#79d58a'] };
     })();
     add(z, 'flume', flume, 2560, 1900, { name: 'The Chlorophyll Flume' });
+    prop(z, 'signpost', 2440, 1980, { solid: true, radius: 9, text: 'THE FLUME CROSSING' });
     // many trees, in belts
     const treeSpots = [
       [300, 600, 'oak', 1.2], [520, 480, 'oak', 1], [760, 640, 'oak', .9], [1100, 520, 'oak', 1.1], [1420, 440, 'pine', 1],
@@ -450,9 +481,18 @@ RES.WORLD = (function () {
     // lamps
     for (const [x, y] of [[400, 2220], [1600, 1620], [1960, 940], [900, 1380], [2620, 1820]]) prop(z, 'lamp', x, y - 4, { solid: true, radius: 8 });
     z.interact.push({ kind: 'gate', x: 220, y: 2300, r: 80, data: C.GATES[5] });
+    add(z, 'gatehouse', P.gatehouse(), 2920, 2080, { name: 'The south landing' });
+    z.interact.push({ kind: 'gate', x: 2920, y: 2100, r: 80, data: C.GATES[10] });
     z.interact.push({ kind: 'lamp', x: 400, y: 2220, r: 64 });
     z.interact.push({ kind: 'lamp', x: 1600, y: 1640, r: 90 });
     z.interact.push({ kind: 'sign', x: 360, y: 2180, r: 52, data: C.SIGNS[2] });
+    // the Aegis in its alcove, the Malting press, and the stair to the catacombs
+    prop(z, 'statue', C.AEGIS.pos[0], C.AEGIS.pos[1], { solid: true, radius: 26, marble: true, name: C.AEGIS.name });
+    z.interact.push({ kind: 'aegis', x: C.AEGIS.pos[0], y: C.AEGIS.pos[1], r: 92, data: C.AEGIS });
+    prop(z, 'crate_stack', C.PRESS.pos[0], C.PRESS.pos[1], { solid: true, radius: 32, name: C.PRESS.name });
+    z.interact.push({ kind: 'press', x: C.PRESS.pos[0], y: C.PRESS.pos[1], r: 82, data: C.PRESS });
+    prop(z, 'gravestone', C.WEAVER.pos[0], C.WEAVER.pos[1], { solid: true, radius: 18, name: C.WEAVER.name });
+    z.interact.push({ kind: 'weaver', x: C.WEAVER.pos[0], y: C.WEAVER.pos[1], r: 84, data: C.WEAVER });
     z.birds = [{ x: 1600, y: 1300, n: 3 }, { x: 2200, y: 900, n: 4 }];
     return z;
   }
@@ -493,27 +533,163 @@ RES.WORLD = (function () {
     add(z, 'stool', stool, 1100, 1000, { name: 'The Stool' });
     addCircle(z, 1100, 950, 140, 'stool');
     prop(z, 'mushroom_ring', 1100, 1080, {});
-    // the Casing in its pit
-    const casing = P.casing();
-    add(z, 'casing', casing, 1100, 660, { name: 'The Casing' });
-    addLight(z, 1100, 540, 620, '#7ce8c8', 1, .1);
-    z.interact.push({ kind: 'bossgate', x: 1100, y: 700, r: 90, data: C.BOSS_GATE });
-    // the boss gate: roots across the approach, until the coil is ready
-    const roots = P.prop('hedge_segment', { w: 420, h: 220 });
-    z.roots = add(z, 'roots', roots, 1100, 800, { name: 'The roots across the way' });
-    addCollider(z, 1100, 780, 400, 80, 'roots');
-    // lamps
+    // Greenroot's Deep Grove is optional country: the Stool, and what is under it.
+    // There is no Rite and no Part Four here.
     prop(z, 'lamp', 1160, 1900, { solid: true, radius: 8 });
-    prop(z, 'lamp', 1100, 760, { solid: true, radius: 8 });
+    prop(z, 'lamp', 1100, 1000, { solid: true, radius: 8 });
     addLight(z, 1160, 1860, 340, '#ffb060', .8, .1);
-    addLight(z, 1100, 720, 340, '#9fe8da', .7, .06);
+    addLight(z, 1100, 960, 300, '#9fe8da', .45, .06);
     z.interact.push({ kind: 'lamp', x: 1160, y: 1900, r: 64 });
+    z.interact.push({ kind: 'lamp', x: 1100, y: 1000, r: 64 });
     z.interact.push({ kind: 'gate', x: 1180, y: 2060, r: 80, data: C.GATES[7] });
     // bones and old camps
     prop(z, 'bone_pile', 1420, 1320, {});
     prop(z, 'bone_pile', 760, 1500, {});
     for (let i = 0; i < 6; i++) prop(z, 'mushroom_ring', 300 + r() * 1800, 300 + r() * 1600, {});
     z.interact.push({ kind: 'shade', x: 1400, y: 1600, r: 60 });
+    return z;
+  }
+
+  // ---------------------------------------------------------------- root-vault
+  function buildRootvault() {
+    const z = { key: 'rootvault', def: C.ZONES.rootvault, w: 1800, h: 1600, objects: [], colliders: [], lights: [], smoke: [], water: [], interact: [], npcs: [], decals: [], birds: [] };
+    z.ground = P.paintGround({
+      w: z.w, h: z.h, scale: .7, seed: 405, biome: 'vault', scatter: 7600,
+      roads: [{ pts: [[900, 1500], [900, 1000], [900, 520]], width: 160, kind: 'dirt' }],
+      plazas: [{ x: 900, y: 800, rx: 760, ry: 620, kind: 'cobble_warm' }], water: [],
+    });
+    stoneBox(z, 900, 60, 1680, 120, { tex: 'stone', base: '#2b231b' });
+    stoneBox(z, 900, 1540, 1680, 120, { tex: 'stone', base: '#2b231b' });
+    stoneBox(z, 70, 800, 120, 1460, { tex: 'stone', base: '#2b231b' });
+    stoneBox(z, 1730, 800, 120, 1460, { tex: 'stone', base: '#2b231b' });
+    // the casing at the bottom of the shaft, and the roots across the approach
+    add(z, 'casing', P.casing(), 900, 330, { name: 'The Casing' });
+    addLight(z, 900, 360, 620, '#7ce8c8', 1, .1);
+    z.interact.push({ kind: 'bossgate', x: C.BOSS_GATE.pos[0], y: C.BOSS_GATE.pos[1], r: 100, data: C.BOSS_GATE });
+    const roots = P.prop('root_barrier', { w: 440, h: 220 });
+    z.roots = add(z, 'roots', roots, 900, 620, { name: 'The roots across the way' });
+    addCollider(z, 900, 600, 400, 80, 'roots');
+    // roots breaking through the vault floor, brass and glass caught in them
+    for (const [rx, ry] of [[260, 1120], [1540, 1120], [260, 500], [1540, 500], [560, 1050], [1240, 1050]]) {
+      prop(z, 'root_cluster', rx, ry, { solid: true, radius: 28, name: 'Roots through the stone' });
+    }
+    addLight(z, 900, 760, 360, '#c9a45a', .45, .08);
+    // the pump benches, the cage landing, and the shaft lamps
+    for (let i = 0; i < 4; i++) {
+      prop(z, 'barrel', 360 + i * 42, 930, { solid: true, radius: 13, name: 'a pump' });
+      prop(z, 'barrel', 1440 - i * 42, 930, { solid: true, radius: 13, name: 'a pump' });
+    }
+    prop(z, 'crate_stack', 430, 1040, { solid: true, radius: 28, name: 'The pump stores' });
+    prop(z, 'crate_stack', 1370, 1040, { solid: true, radius: 28, name: 'The pump stores' });
+    prop(z, 'lamp', 720, 1040, { solid: true, radius: 8 });
+    prop(z, 'lamp', 1080, 760, { solid: true, radius: 8 });
+    add(z, 'gatehouse', P.gatehouse(), 900, 1370, { name: 'The cage landing' });
+    prop(z, 'lamp', 900, 1320, { solid: true, radius: 8 });
+    prop(z, 'lamp', 900, 520, { solid: true, radius: 8 });
+    prop(z, 'lamp', 1360, 800, { solid: true, radius: 8 });
+    prop(z, 'lamp', 440, 800, { solid: true, radius: 8 });
+    addLight(z, 900, 1280, 360, '#ffb060', .8, .1);
+    addLight(z, 900, 1040, 300, '#ffb060', .72, .12);
+    addLight(z, 900, 760, 300, '#ffb060', .62, .1);
+    addLight(z, 900, 480, 320, '#9fe8da', .65, .06);
+    z.interact.push({ kind: 'lamp', x: 900, y: 1320, r: 64 });
+    z.interact.push({ kind: 'lamp', x: 900, y: 520, r: 64 });
+    z.interact.push({ kind: 'gate', x: 900, y: 1460, r: 80, data: C.GATES[9] });
+    z.birds = [];
+    return z;
+  }
+
+  // ---------------------------------------------------------------- deep woods
+  function buildDeepwoods() {
+    const z = { key: 'deepwoods', def: C.ZONES.deepwoods, w: 2600, h: 2200, objects: [], colliders: [], lights: [], smoke: [], water: [], interact: [], npcs: [], decals: [], birds: [] };
+    const r = P.rng(852);
+    const water = [{ x: 2020, y: 1680, rx: 150, ry: 80 }, { x: 620, y: 980, rx: 120, ry: 65 }];
+    z.ground = P.paintGround({
+      w: z.w, h: z.h, scale: .6, seed: 52, biome: 'silver', scatter: 4500,
+      roads: [{ pts: [[1300, 2200], [1300, 1950], [1300, 1550], [1300, 800], [1300, 340]], width: 100, kind: 'dirt' }],
+      plazas: [{ x: 1300, y: 1750, rx: 360, ry: 260, kind: 'grass_dark' }, { x: 1300, y: 430, rx: 300, ry: 180, kind: 'cobble' }],
+      water,
+    });
+    z.water = water;
+    // the Kestrel on her side in the willows, west of the walking line
+    add(z, 'ship', P.ship(), 560, 1540, { name: 'The Drift-Kestrel' });
+    addCollider(z, 560, 1450, 560, 100, 'ship');
+    addLight(z, 560, 1560, 380, '#ffc06a', .8, .1);
+    prop(z, 'tent', 1050, 1870, { solid: true, radius: 40, name: 'The camp tents' });
+    prop(z, 'tent', 1480, 1870, { solid: true, radius: 40, name: 'The camp tents' });
+    prop(z, 'brazier', 1180, 1800, { solid: true, radius: 14, name: 'The camp fire' });
+    addLight(z, 1180, 1780, 300, '#ff9a4a', .9, .16);
+    prop(z, 'crate_stack', 1430, 1740, { solid: true, radius: 30, name: 'What came out of the hold' });
+    // number-three lift-tank
+    prop(z, 'crate_stack', C.LIFTTANK.pos[0], C.LIFTTANK.pos[1], { solid: true, radius: 34, name: C.LIFTTANK.name });
+    z.interact.push({ kind: 'lifttank', x: C.LIFTTANK.pos[0], y: C.LIFTTANK.pos[1], r: 90, data: C.LIFTTANK });
+    // weaverling nests, south-west
+    prop(z, 'bone_pile', C.SILK.pos[0], C.SILK.pos[1], { name: C.SILK.name });
+    z.interact.push({ kind: 'silk', x: C.SILK.pos[0], y: C.SILK.pos[1], r: 80, data: C.SILK });
+    // the Office cutter, east
+    prop(z, 'crate_stack', C.VALVE.pos[0], C.VALVE.pos[1], { solid: true, radius: 34, name: C.VALVE.name });
+    z.interact.push({ kind: 'valve', x: C.VALVE.pos[0], y: C.VALVE.pos[1], r: 86, data: C.VALVE });
+    // the Mausoleum path, north; the south landing, back
+    add(z, 'gatehouse', P.gatehouse(), 1300, 360, { name: 'The Mausoleum of Chords' });
+    z.interact.push({ kind: 'gate', x: 1300, y: 330, r: 80, data: C.GATES[12] });
+    add(z, 'gatehouse', P.gatehouse(), 1300, 2100, { name: 'The south landing' });
+    z.interact.push({ kind: 'gate', x: 1300, y: 2110, r: 80, data: C.GATES[11] });
+    // sexton's yard west of the Mausoleum: nine old stones, and one new
+    for (let i = 0; i < 9; i++) prop(z, 'gravestone', 560 + (i % 3) * 90, 700 + Math.floor(i / 3) * 64, { solid: true, radius: 14, name: 'A headstone with a bell on it' });
+    // lamps, trees, bones
+    for (const [x, y] of [[1260, 1950], [1420, 1840], [1080, 1680], [1900, 1300], [2140, 1000], [1600, 900]]) prop(z, 'lamp', x, y - 4, { solid: true, radius: 8 });
+    const silver = { leaf: '#7d9187', hi: '#cfded3', dark: '#3f524b', bark: '#5c5548' };
+    for (let i = 0; i < 22; i++) {
+      const a = i / 22 * TAU, rad = 930 + Math.sin(i * 2) * 90;
+      tree(z, 1300 + Math.cos(a) * rad, 1050 + Math.sin(a) * rad * .8, i % 4 ? 'willow' : 'oak', 1.0 + (i % 3) * .12, i * 31, silver);
+    }
+    addLight(z, 700, 900, 430, '#c9d8cc', .16, .04);
+    addLight(z, 1840, 1080, 360, '#b9d0c8', .14, .05);
+    for (let i = 0; i < 8; i++) prop(z, 'mushroom_ring', 300 + r() * 2000, 300 + r() * 1700, {});
+    prop(z, 'bone_pile', 1700, 1500, {});
+    z.birds = [{ x: 1100, y: 1200, n: 4 }, { x: 1900, y: 700, n: 3 }];
+    return z;
+  }
+
+  // ---------------------------------------------------------------- mausoleum
+  function buildMausoleum() {
+    const z = { key: 'mausoleum', def: C.ZONES.mausoleum, w: 1800, h: 1700, objects: [], colliders: [], lights: [], smoke: [], water: [], interact: [], npcs: [], decals: [], birds: [] };
+    z.ground = P.paintGround({
+      w: z.w, h: z.h, scale: .7, seed: 1109, biome: 'tomb', scatter: 6400,
+      roads: [{ pts: [[900, 1600], [900, 1200], [900, 800], [900, 340]], width: 150, kind: 'cobble' }],
+      plazas: [{ x: 900, y: 900, rx: 720, ry: 560, kind: 'tomb' }], water: [],
+    });
+    stoneBox(z, 900, 60, 1680, 120, { tex: 'marble', base: '#5b5062' });
+    stoneBox(z, 900, 1640, 1680, 120, { tex: 'marble', base: '#5b5062' });
+    stoneBox(z, 70, 850, 120, 1560, { tex: 'marble', base: '#5b5062' });
+    stoneBox(z, 1730, 850, 120, 1560, { tex: 'marble', base: '#5b5062' });
+    // the four Cantors' tombs
+    for (let i = 0; i < 4; i++) {
+      const x = 690 + i * 140, y = 900 + (i % 2) * 36;
+      prop(z, 'gravestone', x, y, { solid: true, radius: 18, name: "A Cantor's tomb" });
+    }
+    z.interact.push({ kind: 'tombs', x: C.TOMBS.pos[0], y: C.TOMBS.pos[1], r: 130, data: C.TOMBS });
+    // the choir and the ring of lamps
+    add(z, 'gatehouse', P.gatehouse(), 900, 300, { name: 'The bronze choir door' });
+    addLight(z, 900, 380, 520, '#c0a6ff', .85, .08);
+    for (let i = 0; i < 8; i++) {
+      const a = i / 8 * TAU;
+      prop(z, 'hush_lamp', 900 + Math.cos(a) * 160, 380 + Math.sin(a) * 110, { solid: false, name: 'A hush-lamp' });
+    }
+    addLight(z, 900, 900, 440, '#d8c8ff', .18, .04);
+    // columns down the nave
+    for (let i = 0; i < 5; i++) {
+      prop(z, 'column', 620, 720 + i * 130, { solid: true, radius: 20, broken: i === 2 });
+      prop(z, 'column', 1180, 720 + i * 130, { solid: true, radius: 20, broken: i === 3 });
+    }
+    prop(z, 'statue', 420, 900, { solid: true, radius: 24, marble: true });
+    prop(z, 'statue', 1380, 900, { solid: true, radius: 24, marble: true });
+    // lamps and the way out
+    prop(z, 'lamp', 900, 1436, { solid: true, radius: 8 });
+    for (const [x, y] of [[520, 760], [1280, 760], [520, 1180], [1280, 1180]]) prop(z, 'hush_lamp', x, y - 4, { solid: true, radius: 8 });
+    z.interact.push({ kind: 'lamp', x: 900, y: 1440, r: 64 });
+    z.interact.push({ kind: 'gate', x: 900, y: 1600, r: 80, data: C.GATES[13] });
+    z.birds = [];
     return z;
   }
 
@@ -529,7 +705,8 @@ RES.WORLD = (function () {
   // ---------------------------------------------------------------- build / query
   function build(key) {
     if (built[key]) return built[key];
-    const z = key === 'oakhaven' ? buildOakhaven() : key === 'reach' ? buildReach() : key === 'depot' ? buildDepot() : key === 'grove' ? buildGrove() : buildDeep();
+    const builders = { oakhaven: buildOakhaven, reach: buildReach, depot: buildDepot, grove: buildGrove, deepgrove: buildDeep, rootvault: buildRootvault, deepwoods: buildDeepwoods, mausoleum: buildMausoleum };
+    const z = (builders[key] || buildOakhaven)();
     // pickups from content
     for (const p of C.PICKUPS) if (p.zone === key) {
       z.interact.push({ kind: 'pickup', x: p.pos[0], y: p.pos[1], r: 46, data: p, taken: false, respawnAt: 0 });

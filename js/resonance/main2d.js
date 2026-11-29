@@ -5,7 +5,8 @@
 
 (function () {
   const E = RES.ENGINE, G = RES.GAME, UI = RES.UI, G_ = G.G;
-  let last = 0, started = false, fails = 0;
+  let lastFrame = 0, nextFrame = 0, started = false, fails = 0;
+  const FRAME_MS = 1000 / 60;
 
   function boot() {
     if (started) return; started = true;
@@ -30,12 +31,20 @@
 
   function loop(now) {
     requestAnimationFrame(loop);
-    if (document.hidden) { last = now; return; }
-    const dt = Math.min(.05, Math.max(0, (now - (last || now)) / 1000));
-    last = now;
+    if (document.hidden) { lastFrame = now; nextFrame = now; return; }
+    // A painted 60 Hz chronicle does not need 120/144 redraws a second.
+    // An accumulator avoids the trap of skipping every second 144 Hz frame
+    // (which would silently deliver 48 FPS instead of 60).
+    if (!nextFrame) nextFrame = now;
+    if (now < nextFrame - 1) return;
+    const dt = Math.min(.05, Math.max(0, (now - (lastFrame || now)) / 1000));
+    lastFrame = now;
+    nextFrame += FRAME_MS;
+    if (nextFrame < now - FRAME_MS * 2) nextFrame = now + FRAME_MS;
     try {
       G.update(dt);
       E.render(G_);
+      E.tickPerformance(dt);
       UI.tick(dt);
       fails = 0;
     } catch (err) {

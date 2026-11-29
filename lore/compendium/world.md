@@ -358,7 +358,10 @@ The street’s 23 gossip items. In the classic game they are bought, overheard o
 | `reach` | The Long Common | beyond the Hedge | 3800×2900 |
 | `depot` | Depot Three | the Oakhaven works | 1600×1200 |
 | `grove` | Whisper-Grove | the drowned marble capital | 3200×2600 |
-| `deepgrove` | The Deep Grove | the Stool and the Casing | 2400×2200 |
+| `deepgrove` | The Deep Grove | Greenroot's Stool (optional) | 2400×2200 |
+| `rootvault` | The Root-vault | the Casing under the quarry | 1800×1600 |
+| `deepwoods` | The Deep Woods | the Kestrel's camp | 2600×2200 |
+| `mausoleum` | The Mausoleum of Chords | the Cantors' tombs | 1800×1700 |
 
 ## Codex
 
