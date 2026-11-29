@@ -202,57 +202,7 @@
         </div>
       </header>
 
-      <div class="coop-grid">
-        <div class="coop-card coop-host-card">
-          <div class="coop-card-top">
-            <div class="coop-mark" aria-hidden="true">
-              <svg viewBox="0 0 32 32" fill="none" stroke="currentColor">
-                <path d="M7 27V13a9 9 0 0 1 18 0v14"/>
-                <path d="M3.5 27h25"/>
-                <path d="M13 27v-7.5a3 3 0 0 1 6 0V27"/>
-                <path d="M16 4v3" opacity=".55"/>
-              </svg>
-            </div>
-            <h3>Host a world</h3>
-          </div>
-          <p>You keep the world. Your friend joins with a six-letter code.</p>
-          <button class="btn gold" id="coop-host">Host</button>
-          <div class="code-box hidden" id="host-code-box"><span>Read this to your friend</span><strong id="host-code">KRT-4MW</strong><button class="mini-copy" id="copy-code">Copy</button></div>
-          <div class="coop-status" id="host-status"></div>
-          <div class="coop-host-scene" aria-hidden="true">
-            <svg viewBox="0 0 420 82" fill="none" preserveAspectRatio="none">
-              <path d="M0 68h420" stroke="rgba(224,168,78,.22)" stroke-width="1"/>
-              <path d="M0 68c22-2 30-17 50-17s26 13 46 13 27-20 51-20 33 15 53 15 25-9 42-9 30 12 48 12 31-19 54-19 29 13 46 13 20-7 30-7" stroke="rgba(224,168,78,.18)" stroke-width="1"/>
-              <path d="M162 68V47a48 48 0 0 1 96 0v21" stroke="rgba(224,168,78,.42)" stroke-width="1.2"/>
-              <path d="M174 68V49a36 36 0 0 1 72 0v19" stroke="rgba(224,168,78,.18)" stroke-width="1"/>
-              <path d="M188 68V56a22 22 0 0 1 44 0v12" stroke="rgba(224,168,78,.32)" stroke-width="1"/>
-              <circle cx="196" cy="49" r="2.2" fill="#e0a84e" opacity=".7"/>
-              <circle cx="224" cy="49" r="2.2" fill="#8ee6d2" opacity=".7"/>
-              <path d="M196 51v9M224 51v9" stroke="rgba(236,220,186,.28)" stroke-width="1"/>
-              <circle cx="148" cy="58" r="3.4" fill="rgba(224,168,78,.12)" stroke="rgba(224,168,78,.55)"/>
-              <path d="M148 58v7" stroke="rgba(224,168,78,.55)"/>
-              <circle cx="272" cy="58" r="3.4" fill="rgba(142,230,210,.1)" stroke="rgba(142,230,210,.45)"/>
-              <path d="M272 58v7" stroke="rgba(142,230,210,.45)"/>
-            </svg>
-            <span>The gate stands open</span>
-          </div>
-        </div>
-        <div class="coop-card coop-join-card">
-          <div class="coop-card-top">
-            <div class="coop-mark" aria-hidden="true">
-              <svg viewBox="0 0 32 32" fill="none" stroke="currentColor">
-                <circle cx="11" cy="13" r="5.5"/>
-                <path d="M15 17l11 11M21.5 23.5l3.5-3.5M18.5 20.5l3.5-3.5"/>
-              </svg>
-            </div>
-            <h3>Join a world</h3>
-          </div>
-          <p>Bring your own traveller, and your own chronicle home again.</p>
-          <label class="code-entry"><input id="join-code" placeholder="KRT-4MW" maxlength="8" spellcheck="false" autocomplete="off" aria-label="Six-letter room code"><button class="btn" id="coop-join">Join</button></label>
-          <div class="coop-status" id="join-status"></div>
-          <div class="coop-device"><label><input type="checkbox" id="same-device"> Two tabs on this device</label><small>Uses no internet, only this browser.</small></div>
-        </div>
-      </div>
+      <div class="coop-grid" id="coop-grid"></div>
 
       <div class="coop-foot">
         <div class="coop-note">Co-op uses a direct peer-to-peer link (WebRTC). No account. The host's world — its hour, weather, quests and fallen enemies — is the world you both see. The guest's skills and gear stay theirs and travel home in their Chronicle Code.</div>
@@ -305,7 +255,7 @@
 <script src="js/resonance/engine2d.js?v=16"></script>
 <script src="js/resonance/game2d.js?v=21"></script>
 <script src="js/resonance/net.js?v=9"></script>
-<script src="js/resonance/ui2d.js?v=17"></script>
+<script src="js/resonance/ui2d.js?v=18"></script>
 <script src="js/resonance/main2d.js?v=8"></script>
 </body>
 </html>

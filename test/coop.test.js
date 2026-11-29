@@ -289,9 +289,11 @@ async function checkLobbyLayout(page, label, width) {
   // Let the resize settle; the assertions below are the layout check itself.
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const layout = await page.evaluate(() => {
-    const grid = document.querySelector('.coop-grid');
-    const wrap = document.querySelector('.coop-wrap').getBoundingClientRect();
-    const cards = [...document.querySelectorAll('.coop-card')].map((el) => {
+    // Scope to the title-screen lobby: the in-game Together tab renders its own
+    // copy of these classes and sits earlier in the document.
+    const grid = document.querySelector('#coop .coop-grid');
+    const wrap = document.querySelector('#coop .coop-wrap').getBoundingClientRect();
+    const cards = [...document.querySelectorAll('#coop .coop-card')].map((el) => {
       const box = el.getBoundingClientRect();
       return { top: box.top, bottom: box.bottom, left: box.left, right: box.right };
     });
@@ -319,6 +321,76 @@ async function checkLobbyLayout(page, label, width) {
     label + ': the lobby cards stay inside the viewport');
   ok(layout.scrollWidth <= layout.viewport + 1,
     label + ': the lobby does not overflow horizontally');
+}
+
+async function openInGameTogether(page) {
+  await page.bringToFront();
+  await page.keyboard.press('Escape');
+  await page.locator('#menu').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('#menu-rail [data-tab="coop"]').click();
+  await page.locator('#menu-main .coop-grid').waitFor({ state: 'visible', timeout: 5000 });
+  await until(page, () => RES.GAME.G.mode === 'menu', null, 5000);
+}
+
+async function checkMenuLobbyLayout(page, label, width) {
+  // The in-game tab has no .coop-wrap; only the cards and the menu pane it lives in.
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const layout = await page.evaluate(() => {
+    const main = document.querySelector('#menu-main');
+    const pane = main.getBoundingClientRect();
+    const grid = main.querySelector('.coop-grid');
+    const cards = [...main.querySelectorAll('.coop-card')].map((el) => {
+      const box = el.getBoundingClientRect();
+      return { top: box.top, bottom: box.bottom, left: box.left, right: box.right };
+    });
+    return {
+      display: getComputedStyle(grid).display,
+      pane: { left: pane.left, right: pane.right, scrollWidth: main.scrollWidth, clientWidth: main.clientWidth },
+      cards,
+      viewport: innerWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+    };
+  });
+  ok(layout.display === 'flex', label + ': the in-game cards use flex layout');
+  ok(layout.cards.length === 2, label + ': both in-game cards are rendered');
+  if (width > 900) {
+    ok(Math.abs(layout.cards[0].top - layout.cards[1].top) < 2 &&
+      layout.cards[0].right <= layout.cards[1].left + 1,
+    label + ': the two in-game cards sit side by side');
+  } else {
+    ok(layout.cards[1].top >= layout.cards[0].bottom - 1,
+      label + ': the in-game cards stack in one column');
+  }
+  ok(layout.cards[0].left >= layout.pane.left - 1 && layout.cards[1].right <= layout.pane.right + 1,
+    label + ': the in-game cards stay inside the menu pane');
+  ok(layout.pane.scrollWidth <= layout.pane.clientWidth + 1,
+    label + ': the menu pane does not scroll sideways');
+  ok(layout.scrollWidth <= layout.viewport + 1,
+    label + ': the in-game lobby does not overflow horizontally');
+}
+
+async function checkMenuRail(page, label) {
+  const rail = await page.evaluate(() => {
+    const el = document.querySelector('#menu-rail');
+    const close = document.querySelector('#menu-close').getBoundingClientRect();
+    const tabs = [...el.querySelectorAll('[data-tab]')].map((button) => {
+      const box = button.getBoundingClientRect();
+      return {
+        name: (button.textContent || '').trim(),
+        width: box.width,
+        overlapsClose: !(box.right <= close.left + 0.5 || box.left >= close.right - 0.5 ||
+          box.bottom <= close.top + 0.5 || box.top >= close.bottom - 0.5),
+      };
+    });
+    return { scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, tabs };
+  });
+  ok(rail.scrollWidth <= rail.clientWidth + 1,
+    label + ': the rail does not scroll sideways');
+  ok(rail.tabs.length === 10 && rail.tabs.every((tab) => tab.width > 0),
+    label + ': every menu tab is visible (' + rail.tabs.length + ')');
+  ok(rail.tabs.every((tab) => !tab.overlapsClose),
+    label + ': no menu tab sits under the close button (' +
+      (rail.tabs.filter((tab) => tab.overlapsClose).map((tab) => tab.name).join(', ') || 'none') + ')');
 }
 
 // ------------------------------------------------------------------ the test
@@ -364,6 +436,19 @@ async function checkLobbyLayout(page, label, width) {
       await page.evaluate((cfg) => NET19.configure(cfg), config);
     }
     await shot(host, 'coop-host-title.png');
+
+    // --- the in-game Together tab renders its own cards; check it where players open it.
+    await createPlayer(host, 'Sleeves');
+    await openInGameTogether(host);
+    await checkMenuLobbyLayout(host, 'desktop in-game lobby', 1280);
+    await shot(host, 'coop-menu-desktop.png');
+    await host.setViewportSize({ width: 390, height: 844 });
+    await checkMenuLobbyLayout(host, 'mobile in-game lobby', 390);
+    await checkMenuRail(host, 'mobile in-game rail');
+    await shot(host, 'coop-menu-mobile.png');
+    await host.setViewportSize({ width: 1280, height: 800 });
+    await host.keyboard.press('Escape');
+    await host.locator('#menu').waitFor({ state: 'hidden', timeout: 5000 });
 
     // --- host and join through the actual Together lobby, over PeerJS/WebRTC.
     await openTogetherLobby(host, 'Sleeves');

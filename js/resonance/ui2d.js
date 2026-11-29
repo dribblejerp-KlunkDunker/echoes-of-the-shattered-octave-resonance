@@ -69,6 +69,9 @@ RES.UI = (function () {
     buildCreation();
     buildBattleUI();
     makeFade();
+    // The Together cards are shared with the pause-menu tab; fill the title-screen shell here.
+    const coopGrid = $('coop-grid');
+    if (coopGrid) coopGrid.innerHTML = coopCards({ marks: true, scene: true, status: true });
     bind();
     applyOptions();
     builderPortrait();
@@ -760,21 +763,89 @@ RES.UI = (function () {
       </div>`;
   }
 
+  // The Together cards render in two places: the title-screen lobby and the pause-menu
+  // tab. Keeping one renderer means their ids, copy and structure cannot drift apart.
+  const COOP_MARK_HOST = `<div class="coop-mark" aria-hidden="true">
+              <svg viewBox="0 0 32 32" fill="none" stroke="currentColor">
+                <path d="M7 27V13a9 9 0 0 1 18 0v14"/>
+                <path d="M3.5 27h25"/>
+                <path d="M13 27v-7.5a3 3 0 0 1 6 0V27"/>
+                <path d="M16 4v3" opacity=".55"/>
+              </svg>
+            </div>`;
+  const COOP_MARK_JOIN = `<div class="coop-mark" aria-hidden="true">
+              <svg viewBox="0 0 32 32" fill="none" stroke="currentColor">
+                <circle cx="11" cy="13" r="5.5"/>
+                <path d="M15 17l11 11M21.5 23.5l3.5-3.5M18.5 20.5l3.5-3.5"/>
+              </svg>
+            </div>`;
+  const COOP_GATE = `<div class="coop-host-scene" aria-hidden="true">
+            <svg viewBox="0 0 420 82" fill="none" preserveAspectRatio="none">
+              <path d="M0 68h420" stroke="rgba(224,168,78,.22)" stroke-width="1"/>
+              <path d="M0 68c22-2 30-17 50-17s26 13 46 13 27-20 51-20 33 15 53 15 25-9 42-9 30 12 48 12 31-19 54-19 29 13 46 13 20-7 30-7" stroke="rgba(224,168,78,.18)" stroke-width="1"/>
+              <path d="M162 68V47a48 48 0 0 1 96 0v21" stroke="rgba(224,168,78,.42)" stroke-width="1.2"/>
+              <path d="M174 68V49a36 36 0 0 1 72 0v19" stroke="rgba(224,168,78,.18)" stroke-width="1"/>
+              <path d="M188 68V56a22 22 0 0 1 44 0v12" stroke="rgba(224,168,78,.32)" stroke-width="1"/>
+              <circle cx="196" cy="49" r="2.2" fill="#e0a84e" opacity=".7"/>
+              <circle cx="224" cy="49" r="2.2" fill="#8ee6d2" opacity=".7"/>
+              <path d="M196 51v9M224 51v9" stroke="rgba(236,220,186,.28)" stroke-width="1"/>
+              <circle cx="148" cy="58" r="3.4" fill="rgba(224,168,78,.12)" stroke="rgba(224,168,78,.55)"/>
+              <path d="M148 58v7" stroke="rgba(224,168,78,.55)"/>
+              <circle cx="272" cy="58" r="3.4" fill="rgba(142,230,210,.1)" stroke="rgba(142,230,210,.45)"/>
+              <path d="M272 58v7" stroke="rgba(142,230,210,.45)"/>
+            </svg>
+            <span>The gate stands open</span>
+          </div>`;
+
+  function coopCards(o) {
+    o = o || {};
+    const suffix = o.suffix || '';
+    const act = o.actions || null;
+    // Menu cards carry data-m handlers; title cards carry the ids bind() listens on.
+    const attr = (name, key) => act && act[key] ? ' data-m="' + act[key] + '"' : ' id="' + name + suffix + '"';
+    const hosting = o.role === 'host';
+    const code = o.code ? String(o.code).slice(0, 3) + '-' + String(o.code).slice(3) : '';
+    const hostStatus = hosting ? (o.hostStatus || '') : '';
+    const hostStatusEl = o.status || hosting
+      ? `<div class="coop-status"${attr('host-status')}>${esc(hostStatus)}</div>` : '';
+    const joinStatusEl = o.status ? `<div class="coop-status"${attr('join-status')}></div>` : '';
+    return `
+        <div class="coop-card coop-host-card">
+          <div class="coop-card-top">
+            ${o.marks ? COOP_MARK_HOST : ''}
+            <h3>Host a world</h3>
+          </div>
+          <p>You keep the world. Your friend joins with a six-letter code.</p>
+          <button class="btn gold"${attr('coop-host', 'host')}>Host</button>
+          <div class="code-box${hosting ? '' : ' hidden'}"${attr('host-code-box')}><span>Read this to your friend</span><strong${attr('host-code')}>${hosting ? esc(code) : 'KRT-4MW'}</strong><button class="mini-copy"${attr('copy-code', 'copy')}>Copy</button></div>
+          ${hostStatusEl}
+          ${o.scene ? COOP_GATE : ''}
+        </div>
+        <div class="coop-card coop-join-card">
+          <div class="coop-card-top">
+            ${o.marks ? COOP_MARK_JOIN : ''}
+            <h3>Join a world</h3>
+          </div>
+          <p>Bring your own traveller, and your own chronicle home again.</p>
+          <label class="code-entry"><input${attr('join-code')} placeholder="KRT-4MW" maxlength="8" spellcheck="false" autocomplete="off" aria-label="Six-letter room code"><button class="btn"${attr('coop-join', 'join')}>Join</button></label>
+          ${joinStatusEl}
+          <div class="coop-device"><label><input type="checkbox"${attr('same-device')}> Two tabs on this device</label><small>Uses no internet, only this browser.</small></div>
+        </div>`;
+  }
+
   function renderCoop() {
     const net = RES.NET || {};
     const role = net.role ? net.role() : null;
     const code = net.code ? net.code() : null;
     const connected = net.connected ? net.connected() : false;
     return header('Together', 'Play Together', 'One world, two travellers. The host keeps the hour and the quest; each keeps their own pack and their own chronicle.') + `
-      <div class="coop-grid">
-        <div class="coop-card"><h3>Host a world</h3><p>Keep the Reach. A friend joins with a six-letter code.</p>
-          ${role === 'host' ? `<div class="code-box"><span>Read this to your friend</span><strong>${esc((code || '').slice(0, 3) + '-' + (code || '').slice(3))}</strong><button class="mini-copy" data-m="copynetcode">Copy</button></div><div class="coop-status">${connected ? 'A traveller is here.' : 'Waiting at the gate.'}</div>` : `<button class="btn gold" data-m="coophost">Host</button>`}
-        </div>
-        <div class="coop-card"><h3>Join a world</h3><p>Bring your own traveller. Your gear and chronicle come home with you.</p>
-          <label class="code-entry"><input id="join-code-menu" placeholder="KRT-4MW" maxlength="8" autocomplete="off"><button class="btn" data-m="coopjoin">Join</button></label>
-          <div class="coop-device"><label><input type="checkbox" id="same-device-menu"> Two tabs on this device</label><small>No internet; only this browser.</small></div>
-        </div>
-      </div>
+      <div class="coop-grid">${coopCards({
+        suffix: '-menu',
+        actions: { host: 'coophost', join: 'coopjoin', copy: 'copynetcode' },
+        role,
+        code,
+        hostStatus: connected ? 'A traveller is here.' : 'Waiting at the gate.',
+      })}</div>
       ${role ? `<button class="btn ghost small" data-m="coopleave">Leave together</button>` : ''}
       <div class="coop-note">Co-op uses a direct peer-to-peer link. The host's world — its hour, weather, quests and battles — is shared. The guest's pack, skills and chronicle stay theirs. In battle, the host calls the commands for the line.</div>`;
   }
