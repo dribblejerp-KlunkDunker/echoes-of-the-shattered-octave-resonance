@@ -46,34 +46,39 @@ RES.SPRITES = (function () {
   function basePose(st) {
     const moving = st.speed > 12;
     const ph = st.phase || 0;
-    const run = st.speed > 170;
-    const sw = Math.sin(ph), sw2 = Math.sin(ph * 2);
-    const breathe = Math.sin(st.time * 1.6) * (moving ? .4 : 1.2);
-    const lean = moving ? (run ? .32 : .18) : .02 + breathe * .006;
-    const bob = moving ? -Math.abs(sw2) * (run ? 3.2 : 2) : breathe * .7;
+    // Walking speed is 172; only the step skill and a dodge go faster, and only
+    // those should get the long run stride. (Before, every walk was drawn as a run.)
+    const run = st.speed > 235;
+    const sw = Math.sin(ph), cw = Math.cos(ph);
+    const breathe = Math.sin(st.time * 1.6) * (moving ? .25 : 1.2);
+    const lean = moving ? (run ? .30 : .15) : .02 + breathe * .006;
+    // The hips ride highest at the passing pose and lowest at contact.
+    const bob = moving ? -cw * (run ? 2.4 : 1.4) : breathe * .7;
     const torso = 34, legLen = 40;
     const hipY = -legLen + bob;
     const chestY = hipY - torso;
-    const headY = chestY - 15 + (moving ? sw2 * .8 : breathe * .5);
+    const headY = chestY - 15 + (moving ? Math.sin(ph * 2 + .5) * .6 : breathe * .5);
     const stride = moving ? (run ? 17 : 10) : 0;
     const lift = moving ? (run ? 9 : 5) : 0;
     const fx = st.fx || 0, fy = st.fy || 1;
     const side = Math.abs(fx) > .4 ? Math.sign(fx) : 0;
     const front = clamp(fy, -1, 1);
     const shoulderW = 11 - Math.abs(front) * 2.5;
-    const armSwing = moving ? sw * (run ? 15 : 8) : 0;
+    const armSwing = moving ? sw * (run ? 15 : 9) : 0;
     return {
       moving, run, ph, sw, bob, lean, torso, legLen, hipY, chestY, headY,
       stride, lift, fx, fy, side, front, shoulderW, armSwing, breathe,
+      twist: moving ? sw * .035 : 0,
       footL: [-stride * sw, -Math.max(0, -sw) * lift],
       footR: [stride * sw, -Math.max(0, sw) * lift],
-      kneeL: [-stride * sw * .45, -legLen * .48 - Math.max(0, -sw) * lift * .5],
-      kneeR: [stride * sw * .45, -legLen * .48 - Math.max(0, sw) * lift * .5],
-      handL: [-shoulderW - 4 - armSwing, chestY + 27 + breathe],
-      handR: [shoulderW + 4 + armSwing, chestY + 27 + breathe],
-      elbowL: [-shoulderW - 6 - armSwing * .4, chestY + 13],
-      elbowR: [shoulderW + 6 + armSwing * .4, chestY + 13],
-      headTilt: moving ? sw * .04 : Math.sin(st.time * .7) * .03,
+      kneeL: [-stride * sw * .5, -legLen * .48 - Math.max(0, -sw) * lift * .55],
+      kneeR: [stride * sw * .5, -legLen * .48 - Math.max(0, sw) * lift * .55],
+      // Arms counter the legs.
+      handL: [-shoulderW - 4 + armSwing, chestY + 27 + breathe],
+      handR: [shoulderW + 4 - armSwing, chestY + 27 + breathe],
+      elbowL: [-shoulderW - 6 + armSwing * .45, chestY + 13],
+      elbowR: [shoulderW + 6 - armSwing * .45, chestY + 13],
+      headTilt: moving ? sw * .03 : Math.sin(st.time * .7) * .03,
       shoulderY: chestY + 4,
     };
   }
@@ -182,7 +187,7 @@ RES.SPRITES = (function () {
 
     // ---- torso
     g.save();
-    g.rotate(p.lean);
+    g.rotate(p.lean + (p.twist || 0));
     const torsoW = female ? 11 : 13;
     const torso = [
       [-torsoW + fx * 1.5, shY - 2], [torsoW + fx * 1.5, shY - 2],

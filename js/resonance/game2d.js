@@ -63,7 +63,8 @@ RES.GAME = (function () {
       female: false, tall: 1,
     }, look || {});
     const p = {
-      kind: 'player', x: 1500, y: 1980, fx: 0, fy: 1, speed: 0, phase: 0,
+      kind: 'player', x: 1500, y: 1980, fx: 0, fy: 1, speed: 0, vel: 0, phase: 0,
+      faceA: Math.PI / 2, moveA: Math.PI / 2,
       action: '', actionT: 0, actionDur: 0, combo: 0, comboT: 0, run: false,
       hp: call.hp, maxHp: call.hp, voice: call.voice, maxVoice: call.voice,
       stamina: call.stamina, maxStamina: call.stamina, staminaDelay: 0,
@@ -350,6 +351,14 @@ RES.GAME = (function () {
   }
 
   function playerHeavy() { playerAttack(true); }
+
+  function stepToward(v, target, step) {
+    return v < target ? Math.min(target, v + step) : Math.max(target, v - step);
+  }
+  function turnToward(a, b, rate, dt) {
+    const d = ((b - a + Math.PI) % TAU + TAU) % TAU - Math.PI;
+    return a + d * Math.min(1, rate * dt);
+  }
 
   function aimAngle() {
     const p = G.player;
@@ -746,7 +755,7 @@ RES.GAME = (function () {
         const sp = 130;
         const nx = c.x + Math.cos(a) * sp * dt, ny = c.y + Math.sin(a) * sp * dt;
         const cc = W.collide(G.zone, nx, ny, c.radius); c.x = cc.x; c.y = cc.y;
-        c.fx = Math.cos(a); c.fy = Math.sin(a); c.phase += dt * 8; c.speed = sp;
+        c.fx = Math.cos(a); c.fy = Math.sin(a); c.phase += (sp / 18) * dt; c.speed = sp;
       } else c.speed = 0;
     }
     // The companion fights only in the turn-based line, not on the road.
@@ -778,12 +787,28 @@ RES.GAME = (function () {
         const a = Math.random() * TAU, r = Math.random() * n.wander * 26;
         n.target = [n.home[0] + Math.cos(a) * r, n.home[1] + Math.sin(a) * r];
       }
+      const p = G.player;
       if (n.target) {
         const dx = n.target[0] - n.x, dy = n.target[1] - n.y, d = Math.hypot(dx, dy);
-        if (d < 4) { n.target = null; n.speed = 0; }
-        else { const sp = 42; n.x += dx / d * sp * dt; n.y += dy / d * sp * dt; n.fx = dx / d; n.fy = dy / d; n.phase += dt * 7; n.speed = sp; }
-      } else n.speed = 0;
-      const p = G.player;
+        if (d < 4) { n.target = null; n.targetA = null; }
+        else n.targetA = Math.atan2(dy, dx);
+      }
+      // Wanderers ease in and out and turn along their own path.
+      const want = n.targetA == null ? 0 : 42;
+      n.vel = stepToward(n.vel || 0, want, (want > (n.vel || 0) ? 120 : 190) * dt);
+      if (n.vel > .5 && n.targetA != null) {
+        const step = n.vel * dt;
+        n.x += Math.cos(n.targetA) * step; n.y += Math.sin(n.targetA) * step;
+        n.phase += step / 18;
+        n.faceA = turnToward(n.faceA == null ? n.targetA : n.faceA, n.targetA, 9, dt);
+      } else if (!n.wander && p && dist(n, p) < 130) {
+        // People turn to look at you when you come close.
+        const a = Math.atan2(p.y - n.y, p.x - n.x);
+        n.faceA = turnToward(n.faceA == null ? a : n.faceA, a, 4.5, dt);
+      }
+      n.speed = n.vel || 0;
+      n.fx = Math.cos(n.faceA == null ? Math.PI / 2 : n.faceA);
+      n.fy = Math.sin(n.faceA == null ? Math.PI / 2 : n.faceA);
       if (p && dist(n, p) < 110) { n.showName = true; } else n.showName = false;
       n.interactGlow = p && dist(n, p) < 78 && G.mode === 'play';
     }
@@ -1196,20 +1221,27 @@ RES.GAME = (function () {
     if (p.action) sp *= p.action === 'cast' ? .18 : .5;
     const water = W.waterAt(G.zone, p.x, p.y);
     sp *= water;
-    if (moving) {
-      mx /= len; my /= len;
-      const nx = p.x + mx * sp * dt, ny = p.y + my * sp * dt;
-      const c = W.collide(G.zone, nx, ny, p.radius);
-      if (Math.abs(c.x - nx) > .1 || Math.abs(c.y - ny) > .1) { /* bumped */ }
+    if (moving) { mx /= len; my /= len; p.moveA = Math.atan2(my, mx); }
+    // Weight: ease into a walk and back out of one, so starts, stops and turns carry.
+    const target = moving ? sp : 0;
+    p.vel = stepToward(p.vel || 0, target, (target > (p.vel || 0) ? 980 : 1320) * dt);
+    const step = p.vel * dt;
+    if (step > .2) {
+      const vx = Math.cos(p.moveA) * step, vy = Math.sin(p.moveA) * step;
+      const c = W.collide(G.zone, p.x + vx, p.y + vy, p.radius);
+      const moved = Math.hypot(c.x - p.x, c.y - p.y);
       p.x = c.x; p.y = c.y;
-      p.phase += dt * (sp / 18);
-      p.speed = sp;
+      if (moved < Math.hypot(vx, vy) * .4) p.vel *= .45; // a shoulder against a wall
+      p.phase += step / 18;
       if (water < 1 && Math.random() < dt * 8) E.addParticle({ x: p.x + rand(-8, 8), y: p.y - 2, vx: rand(-30, 30), vy: rand(-30, -5), life: .5, max: .5, size: 2, col: 'rgba(180,230,220,.6)', type: 'dot', grav: 60 });
-    } else p.speed = 0;
-    // aim + facing
+    }
+    p.speed = p.vel;
+    // The aim still calls attacks, songs and lock-on; the body faces where it walks.
     const ang = aimAngle();
     G.aim.x = Math.cos(ang); G.aim.y = Math.sin(ang);
-    p.fx = Math.cos(ang); p.fy = Math.sin(ang);
+    const faceAim = !moving || !!p.action || p.guarding;
+    p.faceA = turnToward(p.faceA == null ? ang : p.faceA, faceAim ? ang : p.moveA, 14, dt);
+    p.fx = Math.cos(p.faceA); p.fy = Math.sin(p.faceA);
     // guard held
     p.guarding = !!inp.guard && p.stamina > 0 && !p.action;
     if (p.guarding) { p.stamina -= 6 * dt; p.staminaDelay = .4; }
@@ -1235,6 +1267,7 @@ RES.GAME = (function () {
     const l = Math.hypot(mx, my) || 1;
     p.dodgeDir = [mx / l, my / l]; p.dodging = .30; p.parryT = 0;
     p.fx = p.dodgeDir[0]; p.fy = p.dodgeDir[1];
+    p.faceA = Math.atan2(p.dodgeDir[1], p.dodgeDir[0]);
     sfx('swing'); E.dust(p.x, p.y, 6);
   }
 
@@ -1370,7 +1403,7 @@ RES.GAME = (function () {
       saved: { x: p.x, y: p.y, zone: G.zoneKey }, stage, started: Date.now(), notice: '',
     };
     G.mode = 'battle'; G.lockTarget = null; G.encounterCd = 2;
-    p.action = ''; p.guarding = false; p.speed = 0;
+    p.action = ''; p.guarding = false; p.speed = 0; p.vel = 0;
     if (G.companion) { G.companion.action = ''; G.companion.speed = 0; }
     rollBattleQueue(G.battle);
     E.audio.init();
@@ -1691,7 +1724,7 @@ RES.GAME = (function () {
     G.battle = null;
     G.mode = 'play';
     G.encounterCd = 3.2;
-    G.player.action = ''; G.player.speed = 0; G.player.guarding = false; G.player.dodging = 0;
+    G.player.action = ''; G.player.speed = 0; G.player.vel = 0; G.player.guarding = false; G.player.dodging = 0;
     if (G.companion) { G.companion.action = ''; G.companion.speed = 0; }
     G.enemies = G.enemies.filter(e => !e.dead);
     if (RES.UI) { RES.UI.battleEnd(); RES.UI.refreshHUD(); }
@@ -1760,7 +1793,7 @@ RES.GAME = (function () {
     if (G.mode === 'dialogue') {
       updateNPCs(dt);
       updateAmbient(dt);
-      G.player.speed = 0;
+      G.player.speed = 0; G.player.vel = 0;
       E.update(dt, G);
       return;
     }
