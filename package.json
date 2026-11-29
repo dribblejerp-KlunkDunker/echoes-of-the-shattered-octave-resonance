@@ -1,0 +1,17 @@
+{
+  "name": "echoes-of-the-shattered-octave-resonance",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Browser test runner for the standalone Resonance app.",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "pretest": "playwright install chromium",
+    "test": "node test/coop.test.js"
+  },
+  "devDependencies": {
+    "playwright": "1.65.1"
+  }
+}

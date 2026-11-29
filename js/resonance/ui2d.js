@@ -851,7 +851,7 @@ RES.UI = (function () {
     $('btn-end-title').addEventListener('click', toTitle);
     // coop lobby (title)
     $('coop-host').addEventListener('click', doHost);
-    $('coop-join').addEventListener('click', doJoin);
+    $('coop-join').addEventListener('click', () => doJoin($('join-code')));
     $('coop-back').addEventListener('click', () => { hideCoop(); if (G.player && G.mode !== 'title') openMenu('coop'); else bootTitle(); });
     $('copy-code').addEventListener('click', () => copyText($('host-code').textContent.replace(/-/g, ''), 'Code copied.'));
     $('q-toggle').addEventListener('click', () => openMenu('journal'));
