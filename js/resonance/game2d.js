@@ -341,6 +341,7 @@ RES.GAME = (function () {
     const cost = heavy ? 26 : 11;
     if (p.stamina < cost) { toast('You are winded.', 'bad'); return; }
     p.stamina -= cost; p.staminaDelay = .7;
+    faceAimNow();
     p.action = heavy ? 'heavy' : (p.combo % 3 === 2 ? 'light3' : p.combo % 3 === 1 ? 'light2' : 'light1');
     p.actionDur = heavy ? .82 : .42;
     p.actionT = 0; p.hitDone = false; p.combo = heavy ? 0 : (p.combo + 1) % 3; p.comboT = 1.2;
@@ -364,6 +365,16 @@ RES.GAME = (function () {
     const p = G.player;
     if (G.lockTarget && !G.lockTarget.dead) return Math.atan2(G.lockTarget.y - p.y, G.lockTarget.x - p.x);
     return Math.atan2(G.input.aimY - p.y + 40, G.input.aimX - p.x);
+  }
+
+  // Walking turns the body; an action still has to point where the aim does from
+  // its first frame, or the windup and the hit arc disagree.
+  function faceAimNow() {
+    const p = G.player; if (!p) return;
+    const a = aimAngle();
+    p.faceA = a;
+    p.fx = Math.cos(a); p.fy = Math.sin(a);
+    G.aim.x = p.fx; G.aim.y = p.fy;
   }
 
   function doHit(heavy) {
@@ -533,6 +544,7 @@ RES.GAME = (function () {
     const quiet = G.enemies.find(e => e.type === 'quiet' && !e.dead && dist(e, p) < 170);
     if (quiet) { toast('The Quiet has taken your voice. Fight it with iron.', 'bad'); return; }
     p.voice -= cost; p.cooldowns[id] = s.cd;
+    faceAimNow();
     p.action = 'cast'; p.actionT = 0; p.actionDur = 1.1; p.castSong = id; p.hitDone = false;
     sfx('song', id);
     E.shockwave(p.x, p.y, 10, 60, id === 'fifth' ? '#ffd9a0' : '#8ee6d2', .5, 2);
@@ -1243,7 +1255,9 @@ RES.GAME = (function () {
     p.faceA = turnToward(p.faceA == null ? ang : p.faceA, faceAim ? ang : p.moveA, 14, dt);
     p.fx = Math.cos(p.faceA); p.fy = Math.sin(p.faceA);
     // guard held
-    p.guarding = !!inp.guard && p.stamina > 0 && !p.action;
+    const guardIn = !!inp.guard && p.stamina > 0 && !p.action;
+    if (guardIn && !p.guarding) faceAimNow();
+    p.guarding = guardIn;
     if (p.guarding) { p.stamina -= 6 * dt; p.staminaDelay = .4; }
     // footsteps
     if (p.speed > 20) {
@@ -1263,7 +1277,7 @@ RES.GAME = (function () {
     p.stamina -= cost; p.staminaDelay = .7;
     let mx = (G.input.right ? 1 : 0) - (G.input.left ? 1 : 0);
     let my = (G.input.down ? 1 : 0) - (G.input.up ? 1 : 0);
-    if (!mx && !my) { mx = G.aim.x; my = G.aim.y; }
+    if (!mx && !my) { const a = aimAngle(); mx = Math.cos(a); my = Math.sin(a); }
     const l = Math.hypot(mx, my) || 1;
     p.dodgeDir = [mx / l, my / l]; p.dodging = .30; p.parryT = 0;
     p.fx = p.dodgeDir[0]; p.fy = p.dodgeDir[1];
@@ -1274,7 +1288,7 @@ RES.GAME = (function () {
   function setGuard(v) {
     const p = G.player;
     if (!p || p.dead) return;
-    if (v && !p.guarding) { p.parryT = .2; p.guarding = true; sfx('ui'); }
+    if (v && !p.guarding) { faceAimNow(); p.parryT = .2; p.guarding = true; sfx('ui'); }
     if (!v) p.guarding = false;
   }
 
@@ -2019,14 +2033,24 @@ RES.GAME = (function () {
     if (intent.zone && intent.zone !== G.zoneKey) { RES.NET.sendWelcome(snapshotState()); return; }
     const sp = 168 * .95;
     const l = Math.hypot(intent.mx || 0, intent.my || 0);
+    const aimA = Number.isFinite(intent.aimX) && Number.isFinite(intent.aimY)
+      ? Math.atan2(intent.aimY - a.y, intent.aimX - a.x)
+      : (a.faceA == null ? Math.PI / 2 : a.faceA);
     if (l > 0 && !intent.action) {
       const c = W.collide(G.zone, a.x + (intent.mx / l) * sp * dt, a.y + (intent.my / l) * sp * dt, 12);
-      a.x = c.x; a.y = c.y; a.phase += dt * 10; a.fx = intent.mx / l; a.fy = intent.my / l;
+      a.x = c.x; a.y = c.y; a.phase += dt * 10; a.speed = sp;
+      const moveA = Math.atan2(intent.my, intent.mx);
+      a.faceA = turnToward(a.faceA == null ? moveA : a.faceA, moveA, 14, dt);
+    } else {
+      // Standing visitors face their aim, just like the host's own body.
+      a.speed = 0;
+      a.faceA = turnToward(a.faceA == null ? aimA : a.faceA, aimA, 14, dt);
     }
     if (intent.action === 'attack' && !a.actionT) {
       a.action = 'light1'; a.actionT = 0.01;
-      // guest damage is host-authoritative
-      const ang = Math.atan2(intent.aimY - a.y, intent.aimX - a.x);
+      // guest damage is host-authoritative; the swing faces the aim, not the walk
+      const ang = aimA;
+      a.faceA = ang;
       for (const en of G.enemies) {
         if (en.dead) continue;
         if (dist(en, a) < 80 + en.radius && Math.abs(((Math.atan2(en.y - a.y, en.x - a.x) - ang + Math.PI) % TAU + TAU) % TAU - Math.PI) < 1) {
@@ -2035,6 +2059,8 @@ RES.GAME = (function () {
       }
       RES.NET.sendEvent({ kind: 'guestAtk', x: a.x, y: a.y, angle: ang });
     }
+    a.fx = Math.cos(a.faceA == null ? Math.PI / 2 : a.faceA);
+    a.fy = Math.sin(a.faceA == null ? Math.PI / 2 : a.faceA);
     if (intent.action === 'dodge') a.dodgeT = .3;
     if (a.actionT != null) { a.actionT += .05; if (a.actionT > 1) { a.actionT = 0; a.action = ''; } }
   }
