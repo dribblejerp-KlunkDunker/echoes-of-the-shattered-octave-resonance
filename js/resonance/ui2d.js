@@ -23,21 +23,39 @@ RES.UI = (function () {
   let hudT = 0, miniT = 0, promptT = 0, battleT = 0;
   let playerPortrait = '';
   let dialogueNode = null;
-  let battleUI = null, battleEls = {};
+  let battleUI = null, battleEls = {}, battleSig = '', bannerTimer = 0;
   let coopBattleSig = '';
+  let songsOpen = false, strikeTimer = 0, strikeHeld = false, strikeHeavy = false;
+  let lockSig = '', lockShown = false;
 
   // ---------------------------------------------------------------- options
   function loadOptions() {
     const prefersReduced = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const base = { music: .32, sfx: .42, mute: false, musicOn: true, bloom: true, weather: true, grain: true, scale: 1, auto: false, textScale: 1, reducedMotion: prefersReduced };
-    try {
-      const stored = JSON.parse(localStorage.getItem('octave.resonance.opts') || '{}');
-      const out = Object.assign(base, stored);
+    let stored = null;
+    try { stored = JSON.parse(localStorage.getItem('octave.resonance.opts') || '{}'); } catch (e) { stored = null; }
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return base;
+    const num = (v, fallback, min, max) => {
+      const n = typeof v === 'number' ? v : (typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN);
+      return Number.isFinite(n) ? clamp(n, min, max) : fallback;
+    };
+    const out = {
+      music: num(stored.music, base.music, 0, 1),
+      sfx: num(stored.sfx, base.sfx, 0, 1),
+      mute: stored.mute === true,
+      musicOn: stored.musicOn !== false,
+      bloom: stored.bloom !== false,
+      weather: stored.weather !== false,
+      grain: stored.grain !== false,
+      scale: num(stored.scale, 1, .6, 1.5),
       // Older builds stored the old default (auto: true) without recording that
       // the player chose it. Only an explicit opt-in may enable downscaling.
-      if (!stored || stored.autoOptIn !== true) out.auto = false;
-      return out;
-    } catch (e) { return base; }
+      auto: stored.autoOptIn === true && stored.auto === true,
+      autoOptIn: stored.autoOptIn === true,
+      textScale: num(stored.textScale, 1, .8, 1.4),
+      reducedMotion: stored.reducedMotion === true || prefersReduced,
+    };
+    return out;
   }
   function saveOptions() { try { localStorage.setItem('octave.resonance.opts', JSON.stringify(opts)); } catch (e) { /* no storage */ } }
   function applyOptions() {
@@ -65,7 +83,8 @@ RES.UI = (function () {
       qObjectives: $('q-objectives'), qToggle: $('q-toggle'), mini: $('minimap'), compStrip: $('comp-strip'),
       compName: $('comp-name'), compState: $('comp-state'), compFace: $('comp-face'), compHp: $('comp-hp'),
       compVoice: $('comp-voice'), songWheel: $('song-wheel'), wheelVoice: $('wheel-voice'), bossbar: $('bossbar'),
-      bossName: $('boss-name'), bossFill: $('boss-fill'), bossDelay: $('boss-delay'), bossPips: $('boss-pips'),
+      bossName: $('boss-name'), bossSub: $('boss-sub'), bossFill: $('boss-fill'), bossDelay: $('boss-delay'), bossPips: $('boss-pips'),
+      sapChoice: $('sap-choice'),
       coopBattle: $('coop-battle'), coopBattleTitle: $('coop-battle-title'), coopBattleSub: $('coop-battle-sub'),
       lock: $('lock-on'), lockName: $('lock-name'), area: $('area-title'), areaKicker: $('area-kicker'),
       areaName: $('area-name'), areaSub: $('area-sub'), toasts: $('toasts'), vite: $('vitals'),
@@ -171,6 +190,8 @@ RES.UI = (function () {
   // ---------------------------------------------------------------- title / play
   function bootTitle() {
     G.mode = 'title';
+    closeSongs();
+    releaseCombatInput();
     G.battle = null;
     E.audio.setBattle(false);
     if (battleEls.root) battleEls.root.classList.add('hidden');
@@ -192,6 +213,8 @@ RES.UI = (function () {
   }
 
   function startPlay() {
+    closeSongs();
+    releaseCombatInput();
     showOnly(null);
     if (battleEls.root) battleEls.root.classList.add('hidden');
     document.body.classList.remove('in-battle');
@@ -287,6 +310,7 @@ RES.UI = (function () {
     }
     const tonic = G.inv.tonic || 0;
     const slotT = document.querySelector('.slot[data-slot="4"] b'); if (slotT) slotT.textContent = tonic;
+    if (songsOpen) renderSongWheel();
   }
 
   function area(name, sub, kicker) {
@@ -299,6 +323,32 @@ RES.UI = (function () {
     el.area.style.animation = 'none'; void el.area.offsetWidth; el.area.style.animation = '';
     clearTimeout(areaTimer);
     areaTimer = setTimeout(() => el.area.classList.add('hidden'), 4600);
+  }
+
+  let bossSig = '';
+  function boss(b) {
+    const bar = el.bossbar;
+    if (!bar) return;
+    if (!b || b.dead) {
+      if (!bar.classList.contains('hidden')) { bar.classList.add('hidden'); bossSig = ''; }
+      return;
+    }
+    bar.classList.remove('hidden');
+    const sig = (b.name || 'Boss') + '|' + Math.ceil(b.hp) + '/' + Math.ceil(b.maxHp) + '|' + (b.phase2 ? 1 : 0) + '|' + (b.bossPhase || '');
+    if (sig === bossSig) return;
+    bossSig = sig;
+    if (el.bossName) el.bossName.textContent = b.name || 'Boss';
+    if (el.bossSub) el.bossSub.textContent = b.phase2 ? 'it has found its chorus' : 'the line is holding';
+    if (el.bossFill) el.bossFill.style.width = pct(b.hp, b.maxHp) + '%';
+    if (el.bossDelay) el.bossDelay.style.width = pct(b.hp, b.maxHp) + '%';
+    if (el.bossPips) el.bossPips.innerHTML = [0, 1, 2].map(i => '<i class="' + (i < (b.phase2 ? 2 : 1) ? 'on' : '') + '"></i>').join('');
+  }
+
+  function sapChoice() {
+    if (el.sapChoice) el.sapChoice.classList.remove('hidden');
+  }
+  function closeSap() {
+    if (el.sapChoice) el.sapChoice.classList.add('hidden');
   }
 
   function toast(text, cls) {
@@ -468,6 +518,8 @@ RES.UI = (function () {
   // ---------------------------------------------------------------- dialogue
   function openDialogue(npc, node) {
     if (!node) return;
+    closeSongs();
+    releaseCombatInput();
     dialogueNode = node;
     showOnly('dialogue');
     el.hud.classList.add('hidden');
@@ -524,6 +576,8 @@ RES.UI = (function () {
   // ---------------------------------------------------------------- menu shell
   function openMenu(tab) {
     if (!G.player || G.mode === 'battle' || G.mode === 'dialogue' || G.mode === 'dead' || G.mode === 'ending') return;
+    closeSongs();
+    releaseCombatInput();
     G.mode = 'menu';
     sel.tab = tab || sel.tab || 'character';
     el.hud.classList.add('hidden');
@@ -875,29 +929,59 @@ RES.UI = (function () {
     $('copy-code').addEventListener('click', () => copyText($('host-code').textContent.replace(/-/g, ''), 'Code copied.'));
     $('q-toggle').addEventListener('click', () => openMenu('journal'));
     $('minimap-wrap').addEventListener('click', () => openMenu('map'));
+    if (el.sapChoice) el.sapChoice.addEventListener('click', e => {
+      const pick = e.target.closest('[data-sap]');
+      if (pick) { RES.GAME.resolveSap(pick.dataset.sap); return; }
+      if (e.target.closest('[data-sap-close]')) closeSap();
+    });
     // input
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('blur', clearMove);
+    window.addEventListener('blur', onWindowBlur);
+    window.addEventListener('pointerup', onWindowPointerUp);
+    window.addEventListener('pointercancel', onWindowPointerCancel);
     window.addEventListener('mousemove', onMouseMove);
     el.canvas.addEventListener('pointerdown', onCanvasDown);
     el.canvas.addEventListener('contextmenu', e => e.preventDefault());
     window.addEventListener('pointerdown', () => { try { E.audio.init(); E.audio.resume(); } catch (e) { /* no audio */ } }, { once: true });
+    // songs: the wheel is the field caster, not a battle-only menu
+    if (el.songWheel) el.songWheel.querySelectorAll('[data-song]').forEach(b => {
+      b.addEventListener('click', e => {
+        e.preventDefault();
+        if (G.mode === 'play') RES.GAME.castSong(b.dataset.song);
+      });
+    });
     // touch
     setupTouchStick();
     document.querySelectorAll('#touch [data-act]').forEach(b => {
-      b.addEventListener('click', () => {
-        const a = b.dataset.act;
-        if (a === 'attack') { if (G.mode === 'play') RES.GAME.interact(); }
-        else if (a === 'song') openMenu('inventory');
-        else if (a === 'dodge') openMenu('map');
-        else if (a === 'interact') { if (G.mode === 'play') RES.GAME.interact(); }
-        else if (a === 'lock') openMenu('journal');
-        else if (a === 'menu') openMenu(sel.tab || 'character');
+      const act = b.dataset.act;
+      if (act === 'attack') {
+        b.addEventListener('pointerdown', e => {
+          e.preventDefault();
+          try { b.setPointerCapture(e.pointerId); } catch (err) { /* older browser */ }
+          beginStrike();
+        });
+        return;
+      }
+      if (act === 'guard') {
+        b.addEventListener('pointerdown', e => {
+          e.preventDefault();
+          try { b.setPointerCapture(e.pointerId); } catch (err) { /* older browser */ }
+          setGuardHeld(true);
+        });
+        b.addEventListener('pointerup', e => { e.preventDefault(); setGuardHeld(false); });
+        b.addEventListener('pointercancel', () => setGuardHeld(false));
+        return;
+      }
+      b.addEventListener('click', e => {
+        e.preventDefault();
+        if (act === 'dodge') { if (G.mode === 'play') RES.GAME.startDodge(); }
+        else if (act === 'song') toggleSongs();
+        else if (act === 'interact') { if (G.mode === 'play') RES.GAME.interact(); }
+        else if (act === 'lock') { if (G.mode === 'play') RES.GAME.toggleLock(); }
+        else if (act === 'menu') openMenu('inventory');
       });
     });
-    const touchLabels = { attack: 'Use', dodge: 'Map', song: 'Pack', interact: 'Speak', lock: 'Quest', menu: 'Menu' };
-    document.querySelectorAll('#touch [data-act]').forEach(b => { if (touchLabels[b.dataset.act]) b.textContent = touchLabels[b.dataset.act]; });
   }
 
   function onMenuClick(e) {
@@ -1010,6 +1094,8 @@ RES.UI = (function () {
 
   // ---------------------------------------------------------------- death / ending
   function death() {
+    closeSongs();
+    releaseCombatInput();
     el.hud.classList.add('hidden');
     el.touch.classList.add('hidden');
     showOnly('death');
@@ -1018,6 +1104,8 @@ RES.UI = (function () {
     G.mode = 'dead';
   }
   function ending(end, key) {
+    closeSongs();
+    releaseCombatInput();
     el.hud.classList.add('hidden'); el.touch.classList.add('hidden');
     showOnly('ending');
     G.mode = 'ending';
@@ -1082,6 +1170,9 @@ RES.UI = (function () {
 
   function battleStart(b) {
     if (!battleUI) return;
+    closeSongs();
+    releaseCombatInput();
+    battleSig = '';
     showOnly(null);
     el.hud.classList.add('hidden');
     el.touch.classList.add('hidden');
@@ -1094,7 +1185,8 @@ RES.UI = (function () {
     battleEls.bannerK.textContent = b.boss ? bossPlace : 'Cacophony';
     battleEls.bannerT.textContent = b.boss ? (bossFoe ? bossFoe.name.toUpperCase() : 'THE WEARER') : b.foes.map(f => f.name).join(' · ');
     battleEls.banner.style.animation = 'none'; void battleEls.banner.offsetWidth; battleEls.banner.style.animation = '';
-    setTimeout(() => battleEls.banner.classList.add('hidden'), 2200);
+    clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(() => { bannerTimer = 0; battleEls.banner.classList.add('hidden'); }, 2200);
     battleEls.cmd.classList.remove('hidden');
     battleEls.cmd.innerHTML = '<div class="bt-wait">The line is drawn. Listen for the beat.</div>';
     renderBattle();
@@ -1118,8 +1210,22 @@ RES.UI = (function () {
     if (b && b.pending && b.phase === 'command') renderBattlePending(b);
   }
 
+  function battleSignature(b) {
+    let s = (b.round || 0) + '|' + (b.phase || '') + '|' + (b.active ? b.active.id : '') + '|' +
+      (b.bossPhase || '') + '|' + (b.bossKind || '') + '|';
+    const log = b.log || [];
+    s += log.length + '|' + log.slice(-4).join('§') + '|';
+    s += (b.queue || []).map(c => c.id + (c === b.active ? '*' : '') + (c.alive ? '' : 'x')).join(',') + '|';
+    s += b.party.map(c => c.id + ':' + (c.alive ? Math.ceil(c.hp) + '/' + Math.ceil(c.maxHp) + '/' + Math.ceil(c.voice) + '/' + Math.ceil(c.maxVoice) : 'down')).join(',') + '|';
+    const boss = b.foes.find(f => f.boss);
+    if (boss) s += 'B:' + boss.id + ':' + Math.ceil(boss.hp) + '/' + Math.ceil(boss.maxHp) + ':' + (boss.phase2 ? 1 : 0) + ':' + boss.name;
+    return s;
+  }
+
   function renderBattle() {
     const b = G.battle; if (!b) return;
+    const sig = battleSignature(b);
+    if (sig === battleSig) return;
     if (battleEls.round) battleEls.round.textContent = 'ROUND ' + b.round;
     if (battleEls.order) {
       const q = b.queue || [], cur = b.active;
@@ -1146,6 +1252,7 @@ RES.UI = (function () {
         battleEls.bossNote.textContent = b.bossPhase === 'steam' ? 'guard, or sing the fifth into the vent' : b.bossPhase === 'hymn' ? 'answer Hymn 9 with the Root Note' : b.bossPhase === 'threads' ? 'cut the threads before the voices answer' : b.bossPhase === 'second-voice' ? 'keep Lyra in the coda' : boss.phase2 ? 'it has found its chorus' : (boss.name === 'The Wearer' ? 'it has been practising your voice' : (b.bossKind === 'aegis' ? 'DEFEND THE SINGERS' : b.bossKind === 'weaver' ? 'the loom is still turning' : 'the Rite is holding its breath'));
       }
     }
+    battleSig = sig;
   }
 
   function cmdButtons(items) {
@@ -1260,11 +1367,80 @@ RES.UI = (function () {
   }
   function battleEnd() {
     E.audio.setBattle(false);
+    battleSig = '';
+    clearTimeout(bannerTimer); bannerTimer = 0;
     if (battleUI) battleUI.classList.add('hidden');
     document.body.classList.remove('in-battle');
     if (battleEls.result) battleEls.result.classList.add('hidden');
     if (G.mode === 'play' && !G.battle) { el.hud.classList.remove('hidden'); if (isTouch()) el.touch.classList.remove('hidden'); }
     refreshHUD();
+  }
+
+  // ---------------------------------------------------------------- field songs / mouse
+  // The song wheel existed in the markup and in the CSS but had no owner:
+  // field casting called a missing closeSongs(), so every successful cast threw.
+  function renderSongWheel() {
+    if (!el.songWheel || !G.player) return;
+    const p = G.player;
+    for (const b of el.songWheel.querySelectorAll('[data-song]')) {
+      const id = b.dataset.song;
+      const s = RES.GAME.SONGS[id];
+      const unlocked = !!s && (!s.skill || !!G.skills[s.skill]);
+      const cd = (p.cooldowns && p.cooldowns[id]) || 0;
+      b.disabled = !unlocked || cd > 0;
+      b.title = s ? s.desc : '';
+      const em = b.querySelector('em');
+      if (em) em.textContent = !s ? '' : !unlocked ? 'Not yet learned' : cd > 0 ? 'Still sounding' : s.desc;
+    }
+    if (el.wheelVoice) el.wheelVoice.textContent = Math.floor(p.voice) + ' / ' + p.maxVoice;
+  }
+  function openSongs() {
+    if (songsOpen || !G.player || G.player.dead || G.mode !== 'play') return;
+    releaseCombatInput();
+    songsOpen = true;
+    if (el.songWheel) el.songWheel.classList.remove('hidden');
+    document.body.classList.add('songs-open');
+    renderSongWheel();
+    E.audio.ui();
+  }
+  function closeSongs() {
+    songsOpen = false;
+    if (el.songWheel) el.songWheel.classList.add('hidden');
+    document.body.classList.remove('songs-open');
+  }
+  function toggleSongs() { if (songsOpen) closeSongs(); else openSongs(); }
+
+  function releaseCombatInput() {
+    if (strikeTimer) { clearTimeout(strikeTimer); strikeTimer = 0; }
+    strikeHeld = false; strikeHeavy = false;
+    G.input.attack = G.input.heavy = false;
+    if (G.input.guard || (G.player && G.player.guarding)) {
+      G.input.guard = false;
+      if (RES.GAME && RES.GAME.setGuard) RES.GAME.setGuard(false);
+    }
+  }
+  function beginStrike() {
+    if (songsOpen || G.mode !== 'play' || !G.player || G.player.dead) return;
+    if (strikeTimer) clearTimeout(strikeTimer);
+    strikeHeld = true; strikeHeavy = false;
+    strikeTimer = setTimeout(() => {
+      strikeTimer = 0;
+      if (!strikeHeld || G.mode !== 'play') return;
+      strikeHeavy = true;
+      RES.GAME.playerHeavy();
+    }, 200);
+  }
+  function endStrike() {
+    if (!strikeHeld) return;
+    strikeHeld = false;
+    if (strikeTimer) { clearTimeout(strikeTimer); strikeTimer = 0; }
+    if (!strikeHeavy && G.mode === 'play') RES.GAME.playerAttack(false);
+    strikeHeavy = false;
+  }
+  function setGuardHeld(on) {
+    if (on && (songsOpen || G.mode !== 'play' || !G.player || G.player.dead)) return;
+    G.input.guard = !!on;
+    if (RES.GAME && RES.GAME.setGuard) RES.GAME.setGuard(!!on);
   }
 
   // ---------------------------------------------------------------- input
@@ -1306,6 +1482,16 @@ RES.UI = (function () {
     if (G.mode === 'dead') { if (k === 'escape') { e.preventDefault(); toTitle(); } return; }
     if (G.mode === 'ending') { if (k === 'escape') { e.preventDefault(); endContinue(); } return; }
     if (G.mode !== 'play') return;
+    if (songsOpen) {
+      if (k === 'q' || k === 'escape') { e.preventDefault(); closeSongs(); return; }
+      if (/^[1-4]$/.test(k)) {
+        e.preventDefault();
+        const id = ['tending', 'fifth', 'root', 'name'][parseInt(k, 10) - 1];
+        RES.GAME.castSong(id);
+        return;
+      }
+      closeSongs();
+    }
     const mv = MOVE_KEYS[k];
     if (mv) { G.input[mv] = true; e.preventDefault(); return; }
     if (k === 'e') { e.preventDefault(); RES.GAME.interact(); return; }
@@ -1321,18 +1507,24 @@ RES.UI = (function () {
     if (k === 'p') { e.preventDefault(); openMenu('coop'); return; }
     if (k === 'o') { e.preventDefault(); openMenu('options'); return; }
     if (k === 'escape') { e.preventDefault(); openMenu(sel.tab || 'character'); return; }
-    if (k === 'q') { e.preventDefault(); toast('Songs are sung in the turn-based line. Walk into a Cacophony to begin.', 'voice'); return; }
+    if (k === 'q') { e.preventDefault(); toggleSongs(); return; }
     if (k === 'f') { RES.GAME.companionCommand('follow'); return; }
     if (k === 'x') { RES.GAME.companionCommand('ability'); return; }
     if (k === '1') { RES.GAME.useItem('tonic'); return; }
     if (k === '2') { RES.GAME.useItem('honey'); return; }
-    if (k === 'tab') e.preventDefault();
+    if (k === 'tab') { e.preventDefault(); RES.GAME.toggleLock(); return; }
   }
   function onKeyUp(e) {
     const mv = MOVE_KEYS[(e.key || '').toLowerCase()];
     if (mv) G.input[mv] = false;
   }
   function clearMove() { G.input.up = G.input.down = G.input.left = G.input.right = false; }
+  function onWindowBlur() { clearMove(); releaseCombatInput(); }
+  function onWindowPointerUp(e) {
+    if (e.button === 2 || G.input.guard) setGuardHeld(false);
+    if (e.button === 0) endStrike();
+  }
+  function onWindowPointerCancel() { releaseCombatInput(); }
 
   function onMouseMove(e) {
     const v = E.view, cam = E.cam;
@@ -1345,11 +1537,18 @@ RES.UI = (function () {
 
   function onCanvasDown(e) {
     try { E.audio.init(); E.audio.resume(); } catch (err) { /* no audio */ }
-    if (e.button === 2) e.preventDefault();
-    if (G.mode === 'play' && e.pointerType === 'touch') {
+    if (G.mode !== 'play') return;
+    if (e.button === 2) { e.preventDefault(); setGuardHeld(true); return; }
+    if (songsOpen) {
+      if (e.button === 0) { e.preventDefault(); closeSongs(); }
+      return;
+    }
+    if (e.pointerType === 'touch') {
       const t = RES.GAME.interactTarget();
       if (t) RES.GAME.interact();
+      return;
     }
+    if (e.button === 0) { e.preventDefault(); beginStrike(); }
   }
 
   function setupTouchStick() {
@@ -1369,7 +1568,30 @@ RES.UI = (function () {
   }
 
   // ---------------------------------------------------------------- tick
+  function tickLock() {
+    if (!el.lock) return;
+    const t = G.lockTarget;
+    const show = G.mode === 'play' && t && !t.dead;
+    if (!show) {
+      if (lockShown) { el.lock.classList.add('hidden'); lockShown = false; }
+      lockSig = '';
+      return;
+    }
+    const v = E.view, cam = E.cam;
+    const sx = (t.x - cam.x) * v.scale * v.zoom + v.cssW / 2;
+    const sy = (t.y - (t.height || 80) * .84 - cam.y) * v.scale * v.zoom + v.cssH / 2;
+    const x = clamp(sx, 52, v.cssW - 52), y = clamp(sy, 52, v.cssH - 52);
+    const name = t.name || (C.ENEMIES[t.type] && C.ENEMIES[t.type].name) || 'Locked';
+    const sig = Math.round(x) + ',' + Math.round(y) + ',' + name;
+    if (sig !== lockSig) {
+      lockSig = sig;
+      el.lock.style.left = x + 'px'; el.lock.style.top = y + 'px';
+      if (el.lockName) el.lockName.textContent = name;
+    }
+    if (!lockShown) { el.lock.classList.remove('hidden'); lockShown = true; }
+  }
   function tick(dt) {
+    if (songsOpen && G.mode !== 'play') closeSongs();
     if (G.mode === 'battle') battleTick();
     hudT += dt; promptT += dt; miniT += dt;
     if (hudT > .14) {
@@ -1384,22 +1606,24 @@ RES.UI = (function () {
       if ((G.mode === 'play' || G.mode === 'menu') && el.mini) drawMini();
       if (G.mode === 'play') drawCompass();
     }
-    // lock-on is not a thing in the command line
-    if (el.lock) el.lock.classList.add('hidden');
+    if (G.lockTarget || lockShown) tickLock();
   }
 
   // ---------------------------------------------------------------- test surface
   function debug() {
     return {
-      mode: G.mode, tab: sel.tab, battle: G.battle ? { phase: G.battle.phase, round: G.battle.round, active: G.battle.active && G.battle.active.name, party: G.battle.party.length, foes: G.battle.foes.length } : null,
+      mode: G.mode, tab: sel.tab, songsOpen, lock: G.lockTarget ? (G.lockTarget.name || G.lockTarget.type) : null,
+      battle: G.battle ? { phase: G.battle.phase, round: G.battle.round, active: G.battle.active && G.battle.active.name, party: G.battle.party.length, foes: G.battle.foes.length } : null,
       player: G.player ? { x: G.player.x | 0, y: G.player.y | 0, hp: G.player.hp, level: G.player.level } : null,
     };
   }
 
   return {
     init, ready, progress, bootTitle, startPlay, newChronicle, continueChronicle, toTitle,
-    refreshHUD, toast, ambient, area, openMenu, closeMenu, renderMenu, fade,
+    refreshHUD, toast, ambient, area, open: openMenu, openMenu, closeMenu, renderMenu, fade,
+    boss, sapChoice, closeSap,
     openDialogue, closeDialogue, death, ending,
+    openSongs, closeSongs, toggleSongs,
     battleStart, battleRefresh, battleCommand, battleSongMenu, battleItemMenu, battleTargeting, battleVictory, battleDefeat, battleEnd,
     tick, debug, showCoop, doHost, doJoin, cinema,
     get options() { return opts; },

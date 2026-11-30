@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23140f0c'/%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%23e0a84e' stroke-width='1.6'/%3E%3Cpath d='M16 5 L23 24 L9 24 Z' fill='none' stroke='%23e0a84e' stroke-width='1.4'/%3E%3Cpath d='M11 19 Q16 14 21 19' fill='none' stroke='%237ce8d0' stroke-width='1.2'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/fonts.css?v=81">
-<link rel="stylesheet" href="css/resonance.css?v=29">
+<link rel="stylesheet" href="css/resonance.css?v=33">
 <link rel="stylesheet" href="css/resonance-battle.css?v=14">
 </head>
 <body>
@@ -101,7 +101,7 @@
     <div id="narrow-meter" title="The Narrow: too loud wakes the hounds; too quiet invites the Hush"><i class="lo"></i><i class="band"></i><i class="hi"></i><b id="narrow-needle"></b><span>The Narrow</span></div>
     <div id="song-wheel" class="hidden">
       <div class="wheel-ring"></div>
-      <button data-song="tending"><b>1</b><span>Tending Note</span><em>Mend 28 health</em></button>
+      <button data-song="tending"><b>1</b><span>Tending Note</span><em>Mend 34 health</em></button>
       <button data-song="fifth"><b>2</b><span>Falling Fifth</span><em>Stun all near</em></button>
       <button data-song="root"><b>3</b><span>Root Note</span><em>Ward · 12 s</em></button>
       <button data-song="name"><b>4</b><span>Read the Name</span><em>Rend one</em></button>
@@ -126,7 +126,7 @@
         <button class="btn ghost" id="btn-options">Options</button>
       </div>
       <div class="title-foot">
-        <span><b>WASD</b> walk · <b>E</b> speak / use · <b>J</b> journal · <b>M</b> map · <b>Esc</b> menu · in battle, click or <b>1–6</b></span>
+        <span><b>WASD</b> walk · <b>E</b> speak / use · <b>Q</b> songs · <b>Tab</b> lock · <b>J</b> journal · <b>M</b> map · <b>Esc</b> menu · in battle, click or <b>1–6</b></span>
         <span class="small">A hand-painted HD-2D chronicle · turn-based battles · co-op with a six-letter code · a Chronicle Code carries your run</span>
       </div>
     </div>
@@ -158,6 +158,21 @@
         <p id="dlg-text"></p>
         <div class="dlg-choices" id="dlg-choices"></div>
         <div class="dlg-foot"><span id="dlg-hint">Space or click to continue</span><button class="dlg-close" id="dlg-close">Leave</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== SAP LIST ===================== -->
+  <section id="sap-choice" class="screen hidden" role="dialog" aria-modal="true" aria-labelledby="sap-title">
+    <div class="dlg-scrim"></div>
+    <div class="sap-card">
+      <span class="eyebrow">Rooke's List</span>
+      <h2 id="sap-title">What happens to the names?</h2>
+      <p>Every door the Grafters chalked is written here. The Inquisitor has asked for it. Rooke has not.</p>
+      <div class="sap-actions">
+        <button class="btn gold" data-sap="burn">Burn it for one more point</button>
+        <button class="btn" data-sap="give">Give it to Vosk for 80 sovereigns</button>
+        <button class="btn ghost" data-sap-close>Leave it for now</button>
       </div>
     </div>
   </section>
@@ -289,6 +304,7 @@
       <button data-act="attack" class="tb atk">Strike</button>
       <button data-act="dodge" class="tb">Roll</button>
       <button data-act="song" class="tb">Songs</button>
+      <button data-act="guard" class="tb small">Guard</button>
       <button data-act="interact" class="tb small">Use</button>
       <button data-act="lock" class="tb small">Lock</button>
       <button data-act="menu" class="tb small">Pack</button>
@@ -299,14 +315,14 @@
 </div>
 
 <script src="js/net19.js?v=8"></script>
-<script src="js/resonance/content.js?v=26"></script>
+<script src="js/resonance/content.js?v=27"></script>
 <script src="js/resonance/paint.js?v=22"></script>
 <script src="js/resonance/sprites.js?v=8"></script>
-<script src="js/resonance/world2d.js?v=20"></script>
-<script src="js/resonance/engine2d.js?v=21"></script>
-<script src="js/resonance/game2d.js?v=37"></script>
+<script src="js/resonance/world2d.js?v=21"></script>
+<script src="js/resonance/engine2d.js?v=23"></script>
+<script src="js/resonance/game2d.js?v=42"></script>
 <script src="js/resonance/net.js?v=10"></script>
-<script src="js/resonance/ui2d.js?v=29"></script>
+<script src="js/resonance/ui2d.js?v=34"></script>
 <script src="js/resonance/main2d.js?v=8"></script>
 </body>
 </html>

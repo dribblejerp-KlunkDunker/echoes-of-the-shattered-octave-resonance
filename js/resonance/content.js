@@ -249,7 +249,7 @@ RES.CONTENT = (function () {
     h_nine:    { branch: 'hedge', tier: 3, sigil: '➶', name: 'Nine Lives', desc: 'Dodge costs 30% less stamina.', req: ['h_forager'] },
     h_second:  { branch: 'hedge', tier: 4, sigil: '↻', name: 'Second Wind', desc: 'Stamina returns twice as fast between blows.', req: ['h_nine'], excludes: ['h_fleet'] },
     h_fleet:   { branch: 'hedge', tier: 4, sigil: '⋙', name: 'Fleet', desc: 'Move 10% faster and dodge costs 15% less.', req: ['h_nine'], excludes: ['h_second'], alt: true },
-    h_lamp:    { branch: 'hedge', tier: 5, sigil: '☼', name: 'Lantern-Keeper', desc: 'Your lamp burns brighter and reveals hidden things.', reqAny: ['h_second', 'h_fleet'] },
+    h_lamp:    { branch: 'hedge', tier: 5, sigil: '☼', name: 'Lantern-Keeper', desc: 'Your lamp burns brighter and reveals hidden caches.', reqAny: ['h_second', 'h_fleet'] },
     h_field:   { branch: 'hedge', tier: 6, sigil: '✚', name: 'Fieldcraft', desc: 'Brew tonics anywhere, without a bench.', req: ['h_lamp'], excludes: ['h_scavenge'] },
     h_scavenge:{ branch: 'hedge', tier: 6, sigil: '❦', name: 'Scavenger', desc: 'Enemies drop 50% more gold; harvest nodes give one extra.', req: ['h_lamp'], excludes: ['h_field'], alt: true },
     h_trophy:  { branch: 'hedge', tier: 7, sigil: '✧', name: 'Trophy', desc: '+25% experience from kills and quests.', reqAny: ['h_field', 'h_scavenge'] },
@@ -1874,6 +1874,11 @@ RES.CONTENT = (function () {
     // mausoleum
     { zone: 'mausoleum', item: 'silver', n: 1, pos: [420, 920], respawn: 5 },
     { zone: 'mausoleum', item: 'glass', n: 1, pos: [1380, 920], respawn: 5 },
+    // Lantern-Keeper caches: invisible until h_lamp is learned.
+    { zone: 'reach', item: 'silver', n: 2, pos: [2590, 1920], respawn: 6, hidden: true },
+    { zone: 'rootvault', item: 'brass', n: 2, pos: [1310, 1160], respawn: 6, hidden: true },
+    { zone: 'deepwoods', item: 'glass', n: 2, pos: [2000, 1600], respawn: 6, hidden: true },
+    { zone: 'mausoleum', item: 'silver', n: 2, pos: [470, 920], respawn: 6, hidden: true },
   ];
 
   const BENCH = { zone: 'oakhaven', pos: [740, 1300] };

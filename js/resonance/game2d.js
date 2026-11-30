@@ -20,13 +20,18 @@ RES.GAME = (function () {
   const SAVE_VERSION = 2;
   const LEVEL_CAP = 60;
   const DAY = 720;                       // seconds for a whole day
+  const DANGEROUS_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
+  const HEX_COLOR = /^#[0-9a-f]{3,8}$/i;
   let idc = 0;
+  let travelTimer = 0;
+  let introTimer = 0;
+  let storyTimer = 0;
 
   const G = {
     mode: 'title', prevMode: 'title', zoneKey: 'oakhaven', zone: null,
     player: null, name: 'Wren', callingId: 'blade', look: {},
     world: { tod: .70, day: 1, night: .30, weather: 'clear', taken: {}, cleared: {} },
-    npcs: [], crowd: [], enemies: [], companion: null, companionMode: 'follow',
+    npcs: [], crowd: [], enemies: [], companion: null,
     projectiles: [], telegraphs: [], decals: [], activeLights: [], floaters: [],
     flags: {}, quests: {}, affinity: {}, unlocked: [], codex: [], inv: {}, equip: {},
     meta: { playtime: 0, kills: 0, deaths: 0 }, lastLamp: { zone: 'oakhaven', x: 1500, y: 1140 },
@@ -39,6 +44,158 @@ RES.GAME = (function () {
   };
 
   // ---------------------------------------------------------------- helpers
+  function own(obj, key) { return !!obj && Object.prototype.hasOwnProperty.call(obj, key); }
+  function finiteNumber(v, fallback) {
+    const n = typeof v === 'number' ? v : (typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN);
+    return Number.isFinite(n) ? n : fallback;
+  }
+  function intNumber(v, fallback, min, max) { return clamp(Math.floor(finiteNumber(v, fallback)), min, max); }
+  function cleanName(v) {
+    return String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 18) || 'Wren';
+  }
+  function sanitizeLook(raw, callingId) {
+    const call = C.CALLINGS[callingId] || C.CALLINGS.blade;
+    const out = {
+      skin: '#c79a74', hair: '#3a2c22', hairStyle: 'short', coat: '#4a3a2c',
+      trim: '#8a6a48', cloak: call.cloak, accent: '#d9a441', female: false, tall: 1,
+    };
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    for (const [key, value] of Object.entries(raw)) {
+      if (DANGEROUS_KEYS.has(key) || key.length > 40) continue;
+      if (typeof value === 'string') out[key] = value.slice(0, 80);
+      else if (typeof value === 'boolean') out[key] = value;
+      else if (typeof value === 'number' && Number.isFinite(value)) out[key] = clamp(value, -1000, 1000);
+    }
+    for (const key of ['skin', 'hair', 'coat', 'trim', 'accent']) {
+      if (typeof out[key] !== 'string' || !HEX_COLOR.test(out[key])) out[key] = { skin: '#c79a74', hair: '#3a2c22', coat: '#4a3a2c', trim: '#8a6a48', accent: '#d9a441' }[key];
+    }
+    if (typeof out.cloak !== 'string' || !HEX_COLOR.test(out.cloak)) out.cloak = call.cloak;
+    out.female = !!out.female;
+    out.tall = clamp(finiteNumber(out.tall, 1), .6, 1.6);
+    return out;
+  }
+  function sanitizeInventory(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    for (const [id, value] of Object.entries(raw)) {
+      if (DANGEROUS_KEYS.has(id) || id.length > 64 || !own(C.ITEMS, id)) continue;
+      const n = Math.floor(finiteNumber(value, 0));
+      if (n > 0) out[id] = Math.min(n, 999);
+    }
+    return out;
+  }
+  function sanitizeEquip(raw, callingId) {
+    const call = C.CALLINGS[callingId] || C.CALLINGS.blade;
+    const out = { weapon: call.weapon, armor: call.armor, off: null };
+    const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    const weapon = src.weapon;
+    if (typeof weapon === 'string' && own(C.ITEMS, weapon) && C.ITEMS[weapon].kind === 'weapon') out.weapon = weapon;
+    const armor = src.armor;
+    if (typeof armor === 'string' && own(C.ITEMS, armor) && C.ITEMS[armor].kind === 'armor' && C.ITEMS[armor].slot === 'body') out.armor = armor;
+    const off = src.off;
+    if (typeof off === 'string' && own(C.ITEMS, off) && C.ITEMS[off].kind === 'armor' && C.ITEMS[off].slot === 'off') out.off = off;
+    const charm = src.charm;
+    if (typeof charm === 'string' && own(C.ITEMS, charm) && C.ITEMS[charm].kind === 'ward') out.charm = charm;
+    return out;
+  }
+  function sanitizeSkills(raw, callingId) {
+    const out = {};
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      for (const [id, value] of Object.entries(raw)) {
+        if (DANGEROUS_KEYS.has(id) || !own(C.SKILLS, id) || !value) continue;
+        out[id] = 1;
+      }
+    }
+    for (const id of (C.CALLINGS[callingId] || C.CALLINGS.blade).skills || []) out[id] = 1;
+    return out;
+  }
+  function sanitizeAffinity(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    for (const [id, value] of Object.entries(raw)) {
+      if (DANGEROUS_KEYS.has(id) || id.length > 64) continue;
+      const n = finiteNumber(value, NaN);
+      if (Number.isFinite(n)) out[id] = clamp(n, -1000, 1000);
+    }
+    return out;
+  }
+  function sanitizeTaken(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    for (const [key, value] of Object.entries(raw)) {
+      if (DANGEROUS_KEYS.has(key) || key.length > 160) continue;
+      const n = finiteNumber(value, NaN);
+      if (Number.isFinite(n)) out[key] = clamp(n, -1e9, 1e9);
+    }
+    return out;
+  }
+  function sanitizeCleared(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    for (const [key, value] of Object.entries(raw)) {
+      if (DANGEROUS_KEYS.has(key) || key.length > 160) continue;
+      if (typeof value === 'boolean') out[key] = value;
+      else { const n = finiteNumber(value, NaN); if (Number.isFinite(n)) out[key] = clamp(n, -1e9, 1e9); }
+    }
+    return out;
+  }
+  function sanitizeWorld(raw) {
+    const out = { tod: .70, day: 1, night: .30, weather: 'clear', taken: {}, cleared: {} };
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    out.tod = clamp(finiteNumber(raw.tod, .70), 0, .999999);
+    out.day = intNumber(raw.day, 1, 1, 1000000);
+    out.night = clamp(1 - E.sunAmount(out.tod), 0, 1);
+    if (typeof raw.weather === 'string' && raw.weather.length <= 24) out.weather = raw.weather;
+    out.taken = sanitizeTaken(raw.taken);
+    out.cleared = sanitizeCleared(raw.cleared);
+    return out;
+  }
+  function sanitizeMeta(raw) {
+    const out = { playtime: 0, kills: 0, deaths: 0 };
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    out.playtime = clamp(finiteNumber(raw.playtime, 0), 0, 1e9);
+    out.kills = intNumber(raw.kills, 0, 0, 1e9);
+    out.deaths = intNumber(raw.deaths, 0, 0, 1e9);
+    return out;
+  }
+  function sanitizeLastLamp(raw) {
+    const fallback = { zone: 'oakhaven', x: 1500, y: 1140 };
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || typeof raw.zone !== 'string' || !own(C.ZONES, raw.zone)) return fallback;
+    const def = C.ZONES[raw.zone];
+    const lamp = def.lamp || def.entry || [def.w / 2, def.h / 2];
+    return {
+      zone: raw.zone,
+      x: clamp(finiteNumber(raw.x, lamp[0]), 40, Math.max(40, def.w - 40)),
+      y: clamp(finiteNumber(raw.y, lamp[1]), 40, Math.max(40, def.h - 40)),
+    };
+  }
+  function sanitizeLocation(data) {
+    const zone = typeof data.zone === 'string' && own(C.ZONES, data.zone) ? data.zone : 'oakhaven';
+    const def = C.ZONES[zone];
+    const entry = def.entry || def.lamp || [def.w / 2, def.h / 2];
+    return {
+      zone,
+      x: clamp(finiteNumber(data.x, entry[0]), 40, Math.max(40, def.w - 40)),
+      y: clamp(finiteNumber(data.y, entry[1]), 40, Math.max(40, def.h - 40)),
+    };
+  }
+  function clearTransientState() {
+    clearTimeout(travelTimer); travelTimer = 0;
+    clearTimeout(introTimer); introTimer = 0;
+    clearTimeout(storyTimer); storyTimer = 0;
+    G.dialogue = null; G.pendingStory = 0; G.pendingFinale = 0;
+    G.houndWatch = null; G.lockTarget = null; G.travelTarget = null;
+    G.fade = 0; G.hitstop = 0; G.castLock = 0; G.battle = null;
+    G.battleVictoryT = 0; G.battleIntro = 0; G.boss = null; G.bossActive = false; G.bossBar = false;
+    G.encounterCd = 2; G.saveT = 0; G.titleTimer = 0; G.ambientT = 0;
+    G.gustOn = false; G.gustT = 0; G.stoneProgress = []; G.lure = null;
+    G.companion = null; G.campLineIndex = 0;
+    G.prevMode = 'play'; G.paused = false; G.shopOpen = false; G.cameraFocus = null;
+    G.input.up = G.input.down = G.input.left = G.input.right = false;
+    G.input.attack = G.input.heavy = G.input.guard = G.input.dodge = G.input.lock = false;
+    G.net.guestActor = null; G.net.hostActor = null; G.net.hostCompanion = null; G.net.snap = null;
+    G.net.status = '';
+  }
   function toast(t, cls) { if (RES.UI && RES.UI.toast) RES.UI.toast(t, cls); }
   function sfx(name, a, b) { try { if (E.audio[name]) E.audio[name](a, b); } catch (e) { /* audio is optional */ } }
   function xpNeed(lvl) { return 60 + (lvl - 1) * 42; }
@@ -103,16 +260,15 @@ RES.GAME = (function () {
   }
 
   function newGame(name, callingId, look, cloak) {
-    G.name = (name || 'Wren').slice(0, 18);
+    clearTransientState();
+    G.name = cleanName(name);
     G.world = { tod: .70, day: 1, night: .30, weather: 'clear', taken: {}, cleared: {} };
     G.flags = {}; G.quests = {}; G.affinity = {}; G.unlocked = ['oakhaven']; G.codex = [];
     G.enemies = []; G.projectiles = []; G.telegraphs = []; G.decals = []; G.activeLights = [];
-    G.hitstop = 0; G.boss = null; G.bossActive = false; G.companion = null; G.companionMode = 'follow';
     G.meta = { playtime: 0, kills: 0, deaths: 0 };
-    G.campLineIndex = 0;
     G.lastLamp = { zone: 'oakhaven', x: 1500, y: 1140 };
     G.skills = {};
-    G.player = makePlayer(G.name, callingId, look, cloak);
+    G.player = makePlayer(G.name, callingId, sanitizeLook(look, callingId), cloak);
     G.inv = G.player.inv;
     G.callingId = callingId;
     const call = C.CALLINGS[callingId];
@@ -125,7 +281,12 @@ RES.GAME = (function () {
     E.cameraTo(1500, 1800, 1.05, true);
     E.setCinematic(null);
     startQuest('mq', 0);
-    setTimeout(() => { if (RES.UI) { RES.UI.area('Oakhaven', 'inside the Hedge', 'The Resonant Reach'); toast('The Cantor has sent for you. Her house is south of the square.', 'voice'); } }, 600);
+    clearTimeout(introTimer);
+    introTimer = setTimeout(() => {
+      introTimer = 0;
+      if (G.zoneKey !== 'oakhaven' || G.mode !== 'play') return;
+      if (RES.UI) { RES.UI.area('Oakhaven', 'inside the Hedge', 'The Resonant Reach'); toast('The Cantor has sent for you. Her house is south of the square.', 'voice'); }
+    }, 600);
     save();
   }
 
@@ -191,6 +352,14 @@ RES.GAME = (function () {
 
   function loadZone(key, x, y, opts) {
     const o = opts || {};
+    clearTimeout(introTimer); introTimer = 0;
+    // A gate, a death or a load replaces the field. Locks, hound watches,
+    // bosses and pending story beats belong to the old field.
+    G.lockTarget = null; G.houndWatch = null; G.lure = null;
+    G.boss = null; G.bossActive = false; G.bossBar = false;
+    G.pendingStory = 0; G.pendingFinale = 0; G.flags.next_story = null;
+    G.gustOn = false; G.gustT = 0;
+    if (RES.UI && RES.UI.boss) RES.UI.boss(null);
     G.zoneKey = key;
     G.zone = W.build(key);
     // pickups remember the day they were taken
@@ -217,7 +386,8 @@ RES.GAME = (function () {
     }
     const p = G.player;
     if (p) {
-      p.x = x; p.y = y; p.action = ''; p.dead = false;
+      p.x = x; p.y = y; p.action = ''; p.actionT = 0; p.castSong = null; p.dead = false;
+      p.guarding = false; p.dodging = 0; p.parryT = 0; p.riposteT = 0;
       p.echoT = 0; p.echoSong = null; p.echoTarget = null; p.narrowT = 0;
     }
     G.projectiles = []; G.telegraphs = []; G.activeLights = []; G.decals = [];
@@ -230,16 +400,30 @@ RES.GAME = (function () {
 
   function travel(zoneKey, tx, ty) {
     if (G.mode === 'dead' || G.mode === 'ending') return;
-    G.travelTarget = { zoneKey, tx, ty };
+    clearTimeout(travelTimer);
+    clearTimeout(storyTimer); storyTimer = 0;
+    G.pendingStory = 0; G.pendingFinale = 0; G.flags.next_story = null;
+    const target = { zoneKey, tx, ty };
+    G.travelTarget = target;
     G.fade = 1;
     if (RES.UI) RES.UI.fade(true);
-    setTimeout(() => {
+    travelTimer = setTimeout(() => {
+      // A new chronicle, a load or a second gate can cancel this trip while the
+      // 420 ms fade is running. Only the trip that still owns travelTarget may
+      // land, and it must not overwrite current state.
+      if (G.travelTarget !== target) return;
+      travelTimer = 0; G.travelTarget = null;
       loadZone(zoneKey, tx, ty, { snap: true });
       G.fade = 0;
       if (RES.UI) RES.UI.fade(false);
       save();
       if (G.net.role === 'host') { /* sync zone to guest */ }
     }, 420);
+  }
+
+  function queueStory(node, ms) {
+    clearTimeout(storyTimer);
+    storyTimer = setTimeout(() => { storyTimer = 0; openStory(node); }, ms);
   }
 
   // ---------------------------------------------------------------- quests
@@ -355,7 +539,7 @@ RES.GAME = (function () {
 
   // ---------------------------------------------------------------- companion
   function setCompanion(id) {
-    if (!id) { G.companion = null; return; }
+    if (id !== 'lyra' && id !== 'kaelen') { G.companion = null; return; }
     if (id === 'lyra') {
       const n = C.NPCS.lyra;
       G.companion = {
@@ -986,7 +1170,10 @@ RES.GAME = (function () {
   function interactTarget() {
     if (!G.zone) return null;
     const npc = npcNear();
-    const it = W.nearest(G.zone, G.player.x, G.player.y, 84);
+    // Hidden caches only exist for a Lantern-Keeper; without the skill the
+    // nearest search must ignore them entirely, not merely skip the prompt.
+    const it = W.nearest(G.zone, G.player.x, G.player.y, 84, null,
+      o => !o.hidden || !!G.skills.h_lamp);
     if (npc && (!it || dist(npc, G.player) < 78)) return { kind: 'npc', npc };
     return it;
   }
@@ -1150,6 +1337,7 @@ RES.GAME = (function () {
 
   function takePickup(t) {
     if (t.taken) return;
+    if (t.hidden && !G.skills.h_lamp) return;
     t.taken = true;
     const id = t.data.item, n = (t.data.n || 1) * (G.skills.h_forager ? 2 : 1) + (G.skills.h_scavenge ? 1 : 0);
     const key = G.zoneKey + ':' + t.data.pos.join(',');
@@ -1536,7 +1724,7 @@ RES.GAME = (function () {
     if (n >= 4) {
       G.flags.choir_open = 1;
       stageQuest('mq', 16);
-      setTimeout(() => openStory('mausoleum'), 700);
+      queueStory('mausoleum', 700);
     }
     save();
   }
@@ -1567,7 +1755,7 @@ RES.GAME = (function () {
     if (!G.unlocked.includes('grove')) G.unlocked.push('grove');
     stageQuest('mq', 9);
     travel('grove', 260, 2240);
-    setTimeout(() => openStory('part3Arrival'), 900);
+    queueStory('part3Arrival', 900);
   }
 
   function startPart4() {
@@ -1577,7 +1765,7 @@ RES.GAME = (function () {
     stageQuest('mq', 13);
     G.companion = null;
     travel('deepwoods', 1300, 2020);
-    setTimeout(() => openStory('part4Arrival'), 900);
+    queueStory('part4Arrival', 900);
   }
 
   function endGame(key) {
@@ -1733,7 +1921,7 @@ RES.GAME = (function () {
     // stamina
     if (!p.guarding) p.staminaDelay = Math.max(0, p.staminaDelay - dt);
     if (p.staminaDelay <= 0) p.stamina = Math.min(p.maxStamina, p.stamina + (G.skills.h_second ? 34 : 20) * dt);
-    p.voice = Math.min(p.maxVoice, p.voice + 1.1 * dt);
+    p.voice = Math.min(p.maxVoice, p.voice + 1.1 * (G.skills.s_breath ? 1.5 : 1) * dt);
     if (p.shield > 0) p.shield = Math.max(0, p.shield - dt);
     // action
     if (p.action) {
@@ -3030,6 +3218,7 @@ RES.GAME = (function () {
     const list = [];
     for (const it of G.zone.interact) {
       if (it.kind !== 'pickup' || it.taken) continue;
+      if (it.hidden && !G.skills.h_lamp) continue;
       const icon = E_icons[it.data.item] || E_icons.herb;
       list.push({ x: it.x, y: it.y, icon, seed: it.x });
     }
@@ -3042,7 +3231,7 @@ RES.GAME = (function () {
     const out = {};
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
     for (const [id, q] of Object.entries(raw)) {
-      const def = C.QUESTS[id];
+      const def = own(C.QUESTS, id) ? C.QUESTS[id] : null;
       if (!def || !q || typeof q !== 'object') continue;
       const last = Math.max(0, def.stages.length - 1);
       const n = Number.isInteger(q.stage) ? Math.max(0, Math.min(q.stage, last)) : 0;
@@ -3054,6 +3243,9 @@ RES.GAME = (function () {
     const out = {};
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
     for (const [key, value] of Object.entries(raw)) {
+      if (DANGEROUS_KEYS.has(key) || key.length > 80) continue;
+      if (typeof value === 'number' && !Number.isFinite(value)) continue;
+      if (typeof value === 'string' && value.length > 200) continue;
       if (value === null || ['string', 'number', 'boolean'].includes(typeof value)) out[key] = value;
     }
     return out;
@@ -3079,7 +3271,12 @@ RES.GAME = (function () {
       inv: G.inv, equip: G.equip, skills: G.skills || {}, quests: G.quests, flags: G.flags,
       affinity: G.affinity, unlocked: G.unlocked, codex: G.codex, world: G.world, meta: G.meta,
       zone: G.zoneKey, x: G.player.x, y: G.player.y, lastLamp: G.lastLamp,
-      companion: G.companion ? G.companion.id : null, companionMode: G.companionMode,
+      companion: G.companion ? G.companion.id : null,
+      companionMode: G.companion ? G.companion.mode : 'follow',
+      companionState: G.companion ? {
+        hp: G.companion.hp, voice: G.companion.voice, shield: G.companion.shield,
+        down: G.companion.down, cds: Object.assign({}, G.companion.cds),
+      } : null,
       played: G.meta.playtime, time: Date.now(),
     };
   }
@@ -3096,46 +3293,85 @@ RES.GAME = (function () {
     return restore(data);
   }
   function restore(data) {
-    if (!data || typeof data !== 'object' || !data.calling || !C.CALLINGS[data.calling]) return false;
+    if (!data || typeof data !== 'object' || Array.isArray(data) || !data.calling || !own(C.CALLINGS, data.calling)) return false;
     // v1 and v2 share the same keys; v2 only adds the explicit version and
-    // clamps quest stages that a later/older build may not understand.
-    data = Object.assign({}, data);
-    G.name = data.name || 'Wren'; G.callingId = data.calling || 'blade';
-    G.look = data.look || {};
-    G.player = makePlayer(G.name, G.callingId, G.look, G.look.cloak);
-    G.player.level = clamp(data.level || 1, 1, LEVEL_CAP); G.player.xp = data.xp || 0; G.player.points = data.points || 0;
-    G.player.gold = data.gold || 0; G.player.maxHp = C.CALLINGS[G.callingId].hp + (G.player.level - 1) * 7;
-    G.player.maxVoice = C.CALLINGS[G.callingId].voice + (G.player.level - 1) * 4;
-    G.player.maxStamina = C.CALLINGS[G.callingId].stamina + (G.player.level - 1) * 4;
-    G.player.hp = clamp(data.hp || G.player.maxHp, 1, G.player.maxHp);
-    G.player.voice = clamp(data.voice || G.player.maxVoice, 0, G.player.maxVoice);
-    G.player.stamina = data.stamina || G.player.maxStamina;
-    G.inv = data.inv || {}; G.equip = data.equip || { weapon: C.CALLINGS[G.callingId].weapon, armor: C.CALLINGS[G.callingId].armor };
+    // clamps quest stages that a later/older build may not understand. Every
+    // field below is also treated as untrusted: a Chronicle Code is just text
+    // and must not be able to write a NaN, an unknown item id or a prototype.
+    const callingId = data.calling;
+    const name = cleanName(data.name);
+    const look = sanitizeLook(data.look, callingId);
+    const level = intNumber(data.level, 1, 1, LEVEL_CAP);
+    clearTransientState();
+    G.name = name; G.callingId = callingId; G.look = look;
+    G.player = makePlayer(name, callingId, look, look.cloak);
+    G.player.level = level;
+    G.player.xp = Math.max(0, finiteNumber(data.xp, 0));
+    G.player.points = intNumber(data.points, 0, 0, LEVEL_CAP);
+    G.player.gold = intNumber(data.gold, 0, 0, 1e9);
+    const call = C.CALLINGS[callingId];
+    G.player.maxHp = call.hp + (level - 1) * 7;
+    G.player.maxVoice = call.voice + (level - 1) * 4;
+    G.player.maxStamina = call.stamina + (level - 1) * 4;
+    G.skills = sanitizeSkills(data.skills, callingId);
+    // These two skills change the derived pool and were previously lost on
+    // load, so a singer would come back from a Chronicle Code with less voice.
+    if (G.skills.s_breath) G.player.maxVoice += 30;
+    if (G.skills.h_lamp) G.player.lamp = true;
+    G.player.hp = clamp(finiteNumber(data.hp, G.player.maxHp), 1, G.player.maxHp);
+    G.player.voice = clamp(finiteNumber(data.voice, G.player.maxVoice), 0, G.player.maxVoice);
+    G.player.stamina = clamp(finiteNumber(data.stamina, G.player.maxStamina), 0, G.player.maxStamina);
+    G.inv = sanitizeInventory(data.inv);
+    G.player.inv = G.inv;
+    G.equip = sanitizeEquip(data.equip, callingId);
     G.player.weapon = G.equip.weapon; G.player.weaponOff = G.equip.off ? 'buckler' : null;
-    G.skills = data.skills && typeof data.skills === 'object' ? data.skills : {};
-    (C.CALLINGS[G.callingId].skills || []).forEach(s => G.skills[s] = 1);
     G.quests = normalizeQuests(data.quests);
     G.flags = normalizeFlags(data.flags);
-    G.affinity = data.affinity && typeof data.affinity === 'object' ? data.affinity : {};
+    G.affinity = sanitizeAffinity(data.affinity);
     const savedUnlocked = Array.isArray(data.unlocked) ? data.unlocked : [];
-    G.unlocked = savedUnlocked.filter(z => C.ZONES[z]);
+    G.unlocked = savedUnlocked.filter(z => typeof z === 'string' && own(C.ZONES, z));
     // Older saves kept codex ids in unlocked; use them only when the codex
     // track is absent, then replay the main beats for the save's stage.
     const savedCodex = Array.isArray(data.codex) ? data.codex : savedUnlocked;
-    G.codex = savedCodex.filter(id => C.CODEX[id]);
+    G.codex = Array.from(new Set(savedCodex.filter(id => typeof id === 'string' && own(C.CODEX, id))));
     syncCodex(G.quests.mq ? G.quests.mq.stage : (G.flags.mq_stage || 0), true);
-    G.world = Object.assign({ tod: .7, day: 1, taken: {}, cleared: {} }, data.world || {});
-    G.meta = Object.assign({ playtime: 0, kills: 0, deaths: 0 }, data.meta || {});
-    G.lastLamp = data.lastLamp && C.ZONES[data.lastLamp.zone] ? data.lastLamp : { zone: 'oakhaven', x: 1500, y: 1140 };
+    G.world = sanitizeWorld(data.world);
+    G.meta = sanitizeMeta(data.meta);
+    G.lastLamp = sanitizeLastLamp(data.lastLamp);
     if (G.lastLamp.zone === 'deepgrove') {
       const lamp = migrateLegacyLocation(G.lastLamp.zone, G.lastLamp.x, G.lastLamp.y);
       G.lastLamp = { zone: lamp.zone, x: lamp.x, y: lamp.y };
     }
-    G.pendingStory = 0; G.pendingFinale = 0; G.battle = null; G.boss = null; G.bossActive = false;
+    const companionMode = data.companionMode === 'wait' || data.companionMode === 'stay' ? 'wait' : 'follow';
     G.mode = 'play';
-    const loc = migrateLegacyLocation(data.zone, data.x, data.y);
-    loadZone(C.ZONES[loc.zone] ? loc.zone : 'oakhaven', loc.x || 1500, loc.y || 1900, { snap: true });
-    if (data.companion) setCompanion(data.companion);
+    let loc = sanitizeLocation(data);
+    loc = migrateLegacyLocation(loc.zone, loc.x, loc.y);
+    if (!own(C.ZONES, loc.zone)) loc = { zone: 'oakhaven', x: 1500, y: 1900 };
+    const zdef = C.ZONES[loc.zone];
+    const zentry = zdef.entry || zdef.lamp || [zdef.w / 2, zdef.h / 2];
+    loc.x = clamp(finiteNumber(loc.x, zentry[0]), 40, Math.max(40, zdef.w - 40));
+    loc.y = clamp(finiteNumber(loc.y, zentry[1]), 40, Math.max(40, zdef.h - 40));
+    if (!G.unlocked.includes(loc.zone)) G.unlocked.push(loc.zone);
+    loadZone(loc.zone, loc.x, loc.y, { snap: true });
+    G.input.aimX = G.player.x; G.input.aimY = G.player.y - 40;
+    G.aim.x = 1; G.aim.y = 0;
+    G.mouseWorld.x = G.player.x; G.mouseWorld.y = G.player.y;
+    if (data.companion) {
+      setCompanion(data.companion);
+      if (G.companion) {
+        if (companionMode === 'wait') G.companion.mode = 'wait';
+        const cs = data.companionState;
+        if (cs && typeof cs === 'object' && !Array.isArray(cs)) {
+          G.companion.hp = clamp(finiteNumber(cs.hp, G.companion.hp), 0, G.companion.maxHp);
+          G.companion.voice = clamp(finiteNumber(cs.voice, G.companion.voice), 0, G.companion.maxVoice);
+          G.companion.shield = clamp(finiteNumber(cs.shield, 0), 0, 999);
+          G.companion.down = clamp(finiteNumber(cs.down, 0), 0, 99);
+          const cds = cs.cds && typeof cs.cds === 'object' && !Array.isArray(cs.cds) ? cs.cds : {};
+          G.companion.cds = {};
+          for (const k of ['ability', 'sing']) G.companion.cds[k] = clamp(finiteNumber(cds[k], 0), 0, 99);
+        }
+      }
+    }
     E.setCinematic(null);
     return true;
   }
@@ -3152,9 +3388,10 @@ RES.GAME = (function () {
   }
   function importCode(code) {
     try {
+      if (typeof code !== 'string' || code.trim().length > 2000000) return false;
       const txt = decodeURIComponent(escape(atob(code.trim())));
       const data = JSON.parse(txt);
-      if (!data || !data.calling) return false;
+      if (!data || typeof data !== 'object' || Array.isArray(data) || !data.calling) return false;
       if (!restore(data)) return false;
       save(); return true;
     } catch (e) { return false; }

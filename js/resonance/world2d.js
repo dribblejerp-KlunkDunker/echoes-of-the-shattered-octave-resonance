@@ -709,7 +709,7 @@ RES.WORLD = (function () {
     const z = (builders[key] || buildOakhaven)();
     // pickups from content
     for (const p of C.PICKUPS) if (p.zone === key) {
-      z.interact.push({ kind: 'pickup', x: p.pos[0], y: p.pos[1], r: 46, data: p, taken: false, respawnAt: 0 });
+      z.interact.push({ kind: 'pickup', x: p.pos[0], y: p.pos[1], r: 46, data: p, hidden: !!p.hidden, taken: false, respawnAt: 0 });
     }
     // signs
     for (const s of C.SIGNS) if (s.zone === key) z.interact.push({ kind: 'sign', x: s.pos[0], y: s.pos[1], r: 48, data: s });
@@ -750,11 +750,12 @@ RES.WORLD = (function () {
     return 1;
   }
 
-  function nearest(zone, x, y, maxDist, kinds) {
+  function nearest(zone, x, y, maxDist, kinds, allow) {
     let best = null, bd = maxDist;
     for (const it of zone.interact) {
       if (it.disabled) continue;
       if (kinds && !kinds.includes(it.kind)) continue;
+      if (allow && !allow(it)) continue;
       const d = Math.hypot(it.x - x, it.y - y);
       if (d < bd) { bd = d; best = it; }
     }

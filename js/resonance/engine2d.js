@@ -19,12 +19,16 @@ RES.ENGINE = (function () {
   let vw = 1600, vh = 900, scale = 1;
   let autoScale = false, perfAccum = 0, perfFrames = 0, reducedMotion = false;
   const cam = { x: 1500, y: 1200, tx: 1500, ty: 1200, zoom: 1, tz: 1, shake: 0, shakeT: 0, shakeDur: 0, lead: 0 };
+  // Reused per frame: the renderer is synchronous, so one view object and one
+  // draw-item pool avoid allocating hundreds of short-lived wrappers at 60 Hz.
+  const view = { w: 1600, h: 900, scale: 1, cssW: 1600, cssH: 900, zoom: 1 };
+  const drawPool = [], draws = [];
   let time = 0;
   const particles = [], floaters = [], slashes = [], rings = [], notesFx = [];
   let glowC, glowG, bloomC, bloomG;
   const lightSprites = new Map(), shadowSprites = new Map();
   let lowHealthGrad = null;
-  let vignette = null, grainPat = null;
+  let vignette = null, grainPat = null, shaftGrad = null, shaftGradH = 0, smokeSpr = null;
   let zone = null;
   let flash = { r: 255, g: 200, b: 140, a: 0, t: 0, dur: 0 };
   let hurt = 0;
@@ -102,7 +106,10 @@ RES.ENGINE = (function () {
     tint.addColorStop(0, 'rgba(255,190,110,.08)'); tint.addColorStop(.55, 'rgba(0,0,0,0)'); tint.addColorStop(1, 'rgba(30,50,80,.09)');
     g.fillStyle = tint; g.fillRect(0, 0, cssW, cssH);
   }
-  function setZone(z) { zone = z; }
+  function setZone(z) {
+    zone = z;
+    for (const d of drawPool) { d.o = d.a = d.p = null; }
+  }
   function shake(amount, dur) { if (reducedMotion) return; cam.shake = Math.max(cam.shake, amount); cam.shakeDur = Math.max(cam.shakeDur, dur || .3); cam.shakeT = cam.shakeDur; }
   function screenFlash(r, g, b, a, dur) { if (reducedMotion) a = (a || .3) * .3; flash = { r, g, b, a, t: dur || .3, dur: dur || .3 }; }
   function hurtFlash(a) { hurt = Math.max(hurt, a || .5); }
@@ -296,21 +303,21 @@ RES.ENGINE = (function () {
     drawGroundDecals(game);
     drawTelegraphs(game);
 
-    // gather
-    const draws = [];
+    // gather (reusing the wrapper pool and array every frame)
+    draws.length = 0;
     for (const o of zone.objects) {
       if (!inView(o.x, o.y, 400)) continue;
-      draws.push({ y: o.sortY, o });
+      pushDraw(o.sortY, 'o', o);
     }
     const actors = (game && game.drawActors) ? game.drawActors() : [];
     for (const a of actors) {
       if (!inView(a.x, a.y, 220)) continue;
-      draws.push({ y: a.sortY || a.y, a });
+      pushDraw(a.sortY || a.y, 'a', a);
     }
     const pickups = (game && game.pickupDraws) ? game.pickupDraws() : [];
     for (const p of pickups) {
       if (!inView(p.x, p.y, 100)) continue;
-      draws.push({ y: p.y, p });
+      pushDraw(p.y, 'p', p);
     }
     draws.sort((a, b) => a.y - b.y);
 
@@ -340,6 +347,14 @@ RES.ENGINE = (function () {
     screenPath();
     if (vignette) ctx.drawImage(vignette, 0, 0, cssW, cssH);
     drawScreenFx(game, night);
+  }
+
+  function pushDraw(y, kind, value) {
+    const i = draws.length;
+    let d = drawPool[i];
+    if (!d) d = drawPool[i] = { y: 0, o: null, a: null, p: null };
+    d.y = y; d.o = d.a = d.p = null; d[kind] = value;
+    draws.push(d);
   }
 
   function drawVisibleGround() {
@@ -601,14 +616,23 @@ RES.ENGINE = (function () {
     }
   }
 
+  function smokeSprite() {
+    if (smokeSpr) return smokeSpr;
+    smokeSpr = P.mk(64, 64);
+    const g = smokeSpr.getContext('2d');
+    const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grd.addColorStop(0, 'rgba(180,175,165,.6)'); grd.addColorStop(1, 'rgba(120,120,115,0)');
+    g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
+    return smokeSpr;
+  }
   function drawSmoke() {
+    if (!smokePuffs.length) return;
+    const spr = smokeSprite();
     for (const s of smokePuffs) {
       if (!inView(s.x, s.y, 80)) continue;
       const a = (1 - s.t / s.life) * .16;
       ctx.save(); ctx.globalAlpha = a;
-      const grd = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, s.size);
-      grd.addColorStop(0, 'rgba(180,175,165,.6)'); grd.addColorStop(1, 'rgba(120,120,115,0)');
-      ctx.fillStyle = grd; ctx.beginPath(); ctx.arc(s.x, s.y, s.size, 0, TAU); ctx.fill();
+      ctx.drawImage(spr, s.x - s.size, s.y - s.size, s.size * 2, s.size * 2);
       ctx.restore();
     }
   }
@@ -658,7 +682,7 @@ RES.ENGINE = (function () {
     const dim = 1 - baseDark * .18;
     const lw = Math.round(cssW * .5), lh = Math.round(cssH * .5);
     let lm = lightMapC;
-    if (!lm || lm.width !== lw || lm.height !== lh) { lm = lightMapC = document.createElement('canvas'); lm.width = lw; lm.height = lh; lightMapG = lm.getContext('2d'); }
+    if (!lm || lm.width !== lw || lm.height !== lh) { lm = lightMapC = document.createElement('canvas'); lm.width = lw; lm.height = lh; lightMapG = lm.getContext('2d'); shaftGrad = null; }
     const lg = lightMapG;
     lg.setTransform(1, 0, 0, 1, 0, 0);
     lg.fillStyle = 'rgb(' + (ar * dim | 0) + ',' + (ag * dim | 0) + ',' + (ab * dim | 0) + ')';
@@ -680,17 +704,26 @@ RES.ENGINE = (function () {
       lg.globalAlpha = .8;
       lg.drawImage(lightSprite(l.col), l.x - l.r, l.y - l.r, l.r * 2, l.r * 2);
     }
+    // Lantern-Keeper: the carried lamp adds a wider pool of light.
+    if (game && game.player && game.player.lamp) {
+      const lp = game.player, lr = 170;
+      lg.globalAlpha = .62 * lampStrength;
+      lg.drawImage(lightSprite('#ffd98a'), lp.x - lr, lp.y - 34 - lr, lr * 2, lr * 2);
+    }
     lg.globalAlpha = 1;
     // sun shafts through the town and trees, only in daylight/dusk
     if (baseDark > .2 && sun > .25) {
       lg.globalAlpha = .1 * sun;
       const shafts = 5;
+      if (!shaftGrad || shaftGradH !== vh) {
+        shaftGradH = vh;
+        shaftGrad = lg.createLinearGradient(0, 0, 0, vh * 2.4);
+        shaftGrad.addColorStop(0, 'rgba(255,226,170,.55)'); shaftGrad.addColorStop(1, 'rgba(255,226,170,0)');
+      }
       for (let i = 0; i < shafts; i++) {
         const x = ((i / shafts) * (vw + 600) + Math.sin(time * .05 + i) * 40) + (cam.x - vw / 2);
         lg.save(); lg.translate(x, cam.y - vh); lg.rotate(.5);
-        const grd = lg.createLinearGradient(0, 0, 0, vh * 2.4);
-        grd.addColorStop(0, 'rgba(255,226,170,.55)'); grd.addColorStop(1, 'rgba(255,226,170,0)');
-        lg.fillStyle = grd; lg.fillRect(0, 0, 120 + i * 18, vh * 2.4);
+        lg.fillStyle = shaftGrad; lg.fillRect(0, 0, 120 + i * 18, vh * 2.4);
         lg.restore();
       }
       lg.globalAlpha = 1;
@@ -948,6 +981,9 @@ RES.ENGINE = (function () {
     setQuality, setRenderScale, setAutoScale, setReducedMotion, tickPerformance, get ctx() { return ctx; }, get cam() { return cam; },
     get time() { return time; }, set time(v) { time = v; }, particles, floaters, zone, sunAmount,
     audio: Audio_, debugInfo, quality,
-    get view() { return { w: vw, h: vh, scale, cssW, cssH, zoom: cam.zoom }; },
+    get view() {
+      view.w = vw; view.h = vh; view.scale = scale; view.cssW = cssW; view.cssH = cssH; view.zoom = cam.zoom;
+      return view;
+    },
   };
 })();

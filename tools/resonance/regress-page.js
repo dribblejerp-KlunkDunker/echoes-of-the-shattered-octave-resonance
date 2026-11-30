@@ -458,6 +458,204 @@
     return G.codex.length + ' entries, ' + G.unlocked.length + ' zones';
   });
 
+  check('save: corrupt numbers, ids and prototypes are made safe', () => {
+    const bad = baseSave({
+      name: '<Wren>\u0000Bad', level: '99.7', xp: 'oops', points: '3.5', gold: -50,
+      hp: 'NaN', voice: 'x', stamina: 1e9,
+      inv: { tonic: '4', bogus: 2, sword: -3, constructor: 1 },
+      equip: { weapon: 'bogus', armor: 'tonic', off: 'sword', charm: 'sword' },
+      skills: { bogus: 1, s_breath: 1, constructor: 1 },
+      affinity: { lyra: '5' },
+      world: { tod: 'x', day: -4, taken: { a: 'x', b: 2 }, cleared: null },
+      meta: { playtime: 'x', kills: -1, deaths: 2 },
+      lastLamp: { zone: 'reach', x: Infinity, y: -20 },
+      zone: 'reach', x: Infinity, y: 'oops', companion: 'bogus', companionMode: 'sideways',
+    });
+    assert(loadSave(bad), 'load() returned false');
+    eq(G.player.level, 60, 'level clamps to cap');
+    eq(G.player.xp, 0, 'non-numeric xp');
+    eq(G.player.points, 3, 'points floor and clamp');
+    eq(G.player.gold, 0, 'negative gold');
+    assert(Number.isFinite(G.player.hp) && G.player.hp === G.player.maxHp, 'NaN hp did not fall back to max');
+    assert(Number.isFinite(G.player.voice) && G.player.voice === G.player.maxVoice, 'bad voice did not fall back to max');
+    assert(G.player.stamina === G.player.maxStamina, 'absurd stamina was not clamped');
+    eq(G.player.maxHp, C.CALLINGS.blade.hp + 59 * 7, 'level-60 hp pool');
+    eq(G.inv.tonic, 4, 'numeric inventory string');
+    assert(!('bogus' in G.inv) && !('sword' in G.inv), 'unknown or negative inventory survived');
+    eq(G.equip.weapon, C.CALLINGS.blade.weapon, 'invalid weapon fell back');
+    eq(G.equip.armor, C.CALLINGS.blade.armor, 'invalid armor fell back');
+    assert(!G.equip.off && !G.equip.charm, 'invalid off-hand or charm survived');
+    assert(G.skills.s_breath === 1 && !G.skills.bogus, 'skills were not filtered');
+    eq(G.affinity.lyra, 5, 'numeric affinity string');
+    eq(G.world.tod, .70, 'bad time of day');
+    eq(G.world.day, 1, 'bad day');
+    eq(G.world.taken.b, 2, 'numeric taken record');
+    assert(!('a' in G.world.taken), 'bad taken record survived');
+    eq([G.meta.playtime, G.meta.kills, G.meta.deaths], [0, 0, 2], 'meta sanitized');
+    eq(G.lastLamp.zone, 'reach', 'last lamp zone');
+    assert(Number.isFinite(G.lastLamp.x) && Number.isFinite(G.lastLamp.y), 'last lamp coordinates are not finite');
+    eq(G.zoneKey, 'reach', 'current zone');
+    assert(Number.isFinite(G.player.x) && Number.isFinite(G.player.y), 'current coordinates are not finite');
+    assert(!G.companion, 'bogus companion survived');
+    assert(!/[\u0000-\u001f]/.test(G.name), 'control character survived in the name');
+    assert(/^#[0-9a-f]{3,8}$/i.test(G.look.skin), 'look color is not a hex color');
+    return 'level ' + G.player.level + ', ' + G.inv.tonic + ' tonics, all ids finite';
+  });
+
+  check('save: Breath and Lamp skills survive a roundtrip', () => {
+    R.newGame('BreathRoundtrip', 'cantor', {}, null);
+    G.skills.s_breath = 1; G.skills.h_lamp = 1;
+    G.player.maxVoice = C.CALLINGS.cantor.voice + 30;
+    G.player.voice = G.player.maxVoice;
+    const data = R.serialize();
+    G.skills = {}; G.player.maxVoice = C.CALLINGS.cantor.voice;
+    assert(R.restore(data), 'restore() returned false');
+    eq(G.player.maxVoice, C.CALLINGS.cantor.voice + 30, 'Breath max voice after restore');
+    assert(G.player.lamp === true, 'Lamp skill did not restore');
+    return 'max voice ' + G.player.maxVoice + ', lamp lit';
+  });
+
+  check('save: a new chronicle clears transient story, lock and hound state', () => {
+    R.newGame('BeforeReset', 'blade', {}, null);
+    G.pendingStory = 3; G.pendingFinale = 2; G.houndWatch = { t: 4 };
+    G.lockTarget = { name: 'stale' }; G.saveT = 14; G.gustOn = true; G.gustT = 4;
+    G.stoneProgress = [1, 2]; G.battleIntro = 1; G.fade = 1; G.dialogue = { tree: 'stale' };
+    G.travelTarget = { zoneKey: 'reach' }; G.bossBar = true; G.bossActive = true;
+    R.newGame('AfterReset', 'blade', {}, null);
+    eq([G.pendingStory, G.pendingFinale, G.houndWatch, G.lockTarget, G.travelTarget], [0, 0, null, null, null], 'story and lock state');
+    eq([G.saveT, G.battleIntro, G.fade, G.dialogue, G.gustOn, G.gustT], [0, 0, 0, null, false, 0], 'timer and field state');
+    eq(G.stoneProgress, [], 'stone sequence');
+    assert(G.bossBar === false && G.bossActive === false, 'boss overlay survived a new chronicle');
+    return 'transient state cleared';
+  });
+
+  check('companions: an unknown id cannot leave a stale companion', () => {
+    R.newGame('CompanionReset', 'blade', {}, null);
+    R.setCompanion('lyra');
+    eq(G.companion && G.companion.id, 'lyra', 'companion was not created');
+    R.setCompanion('not_a_companion');
+    assert(G.companion === null, 'unknown companion left the previous one in place');
+    return 'unknown id clears';
+  });
+
+  check('companions: a wait order survives a roundtrip', () => {
+    R.newGame('CompanionWait', 'blade', {}, null);
+    R.setCompanion('lyra');
+    R.companionCommand('wait');
+    eq(G.companion && G.companion.mode, 'wait', 'wait order did not take');
+    G.companion.hp = 23; G.companion.voice = 11; G.companion.shield = 9; G.companion.cds.ability = 4;
+    const data = R.serialize();
+    eq(data.companionMode, 'wait', 'save did not record the wait order');
+    R.newGame('CompanionReload', 'blade', {}, null);
+    assert(R.restore(data), 'restore() returned false');
+    eq(G.companion && G.companion.mode, 'wait', 'wait order was lost on load');
+    eq([G.companion.hp, G.companion.voice, G.companion.shield, G.companion.cds.ability], [23, 11, 9, 4], 'companion combat state was lost on load');
+    return 'companion mode and 23 hp / 11 voice / 9 shield / 4 cd restored';
+  });
+
+  await checkAsync('save: an in-flight travel cannot outlive a new chronicle', async () => {
+    R.newGame('TravelBefore', 'blade', {}, null);
+    R.travel('reach', 1900, 2620);
+    R.newGame('TravelAfter', 'blade', {}, null);
+    await wait(650);
+    eq(G.zoneKey, 'oakhaven', 'travel landed in the new chronicle');
+    assert(Math.abs(G.player.y - 1940) < 2, 'travel moved the new player to ' + G.player.y);
+    return 'old travel timer cancelled';
+  });
+
+  await checkAsync('save: a new chronicle cancels a pending story callback', async () => {
+    R.newGame('StoryBefore', 'blade', {}, null);
+    R.g.startPart4();
+    R.newGame('StoryAfter', 'blade', {}, null);
+    await wait(1000);
+    assert(G.dialogue === null, 'an old part-four arrival opened in the new chronicle');
+    eq(G.zoneKey, 'oakhaven', 'old story travel landed in the new chronicle');
+    return 'pending story and travel callbacks cancelled';
+  });
+
+  await checkAsync('save: an old intro card cannot overwrite a loaded zone', async () => {
+    R.newGame('IntroBefore', 'blade', {}, null);
+    const calls = [];
+    const orig = UI.area;
+    UI.area = (...a) => { calls.push(a); };
+    R.loadZone('rootvault', 900, 1300, { snap: true });
+    await wait(750);
+    UI.area = orig;
+    assert(!calls.some(a => a[0] === 'Oakhaven'), 'the new-game intro overwrote the loaded zone');
+    return 'intro card did not fire after load';
+  });
+
+  check('field: a zone load clears the old lock target', () => {
+    R.newGame('LockZone', 'blade', {}, null);
+    R.loadZone('reach', 1900, 2620);
+    G.lockTarget = { x: G.player.x + 10, y: G.player.y, dead: false, name: 'old' };
+    G.houndWatch = { t: 5 }; G.lure = { t: 2 };
+    R.loadZone('oakhaven', 1500, 1940);
+    assert(G.lockTarget === null, 'lock target from the previous zone survived');
+    assert(G.houndWatch === null && G.lure === null, 'hound watch or lure survived the zone');
+    return 'zone state replaced';
+  });
+
+  check('progression: Deep Breath speeds voice recovery', () => {
+    R.newGame('SlowBreath', 'cantor', {}, null);
+    G.skills = {}; G.player.voice = 0;
+    R.update(.5);
+    const slow = G.player.voice;
+    R.newGame('FastBreath', 'cantor', {}, null);
+    G.skills.s_breath = 1; G.player.maxVoice += 30; G.player.voice = 0;
+    R.update(.5);
+    const fast = G.player.voice;
+    assert(fast > slow * 1.3, 'recovery did not speed up: ' + slow + ' vs ' + fast);
+    return '0.5 s recovery ' + slow.toFixed(2) + ' -> ' + fast.toFixed(2);
+  });
+
+  check('skills: Lantern-Keeper reveals hidden caches', () => {
+    R.newGame('LampCache', 'quarry', {}, null);
+    R.loadZone('reach', 2590, 1920);
+    const cache = G.zone.interact.find(it => it.kind === 'pickup' && it.hidden);
+    assert(cache, 'the Reach has no hidden cache');
+    const drawn = R.pickupDraws().some(p => p.x === cache.x && p.y === cache.y);
+    assert(!drawn, 'hidden cache was drawn without Lantern-Keeper');
+    G.player.x = cache.x; G.player.y = cache.y;
+    const before = R.interactTarget();
+    assert(!before || !before.hidden, 'hidden cache was interactable without Lantern-Keeper');
+    G.skills.h_lamp = 1;
+    assert(R.pickupDraws().some(p => p.x === cache.x && p.y === cache.y), 'lamp did not reveal the cache');
+    const after = R.interactTarget();
+    assert(after && after.hidden, 'lamp did not expose the cache to interaction');
+    return 'cache revealed at ' + cache.x + ',' + cache.y;
+  });
+
+  check('ui: every RES.UI method called by the game exists', () => {
+    const names = ['ambient', 'area', 'battleCommand', 'battleDefeat', 'battleEnd', 'battleItemMenu', 'battleRefresh', 'battleSongMenu', 'battleStart', 'battleTargeting', 'battleVictory', 'boss', 'cinema', 'closeDialogue', 'closeSap', 'closeSongs', 'death', 'ending', 'fade', 'open', 'openDialogue', 'refreshHUD', 'sapChoice', 'startPlay', 'toast'];
+    const missing = names.filter(n => typeof UI[n] !== 'function');
+    assert(missing.length === 0, 'missing UI methods: ' + missing.join(', '));
+    return names.length + ' methods present';
+  });
+
+  check('boss: wake clears the boss overlay and retry lock', () => {
+    R.newGame('BossWake', 'blade', {}, null);
+    R.loadZone('rootvault', 900, 1300, { snap: true });
+    G.boss = { name: 'Test Golem', hp: 0, maxHp: 100, dead: true };
+    G.bossActive = true; G.bossBar = true;
+    R.wake();
+    assert(G.boss === null && G.bossActive === false && G.bossBar === false, 'wake left boss state behind');
+    R.update(.1);
+    return 'boss state cleared on wake';
+  });
+
+  await checkAsync('save: travel cancels pending story and finale beats', async () => {
+    R.newGame('PendingTravel', 'blade', {}, null);
+    G.pendingStory = 2; G.pendingFinale = 2; G.flags.next_story = 'pumps';
+    R.travel('reach', 1900, 2620);
+    eq([G.pendingStory, G.pendingFinale, G.flags.next_story], [0, 0, null], 'pending beats survived travel start');
+    await wait(500);
+    R.update(3);
+    assert(G.dialogue === null, 'a pending beat opened in the destination');
+    eq(G.zoneKey, 'reach', 'travel did not land');
+    return 'pending story and finale cancelled';
+  });
+
   // ---------------------------------------------------------------- progression
   check('progression: level cap is 60', () => {
     R.newGame('Cap', 'blade', {}, null);
@@ -1506,6 +1704,75 @@
 
     assert(problems.length === 0, problems.join('; '));
     return 'Fleet dodge 23->19.55, walk +10%; Scavenger gold 4->6, harvest 1->2; Trailwise tonic 42->57, honey 30->40; Long Road 10->30 hp +1 tonic';
+  });
+
+  // These battle-side checks complement the field checks above: the three
+  // forks keep separate field and command-battle implementations.
+  check('forks: Sustaining Hum cuts battle song cost as it does in the field', () => {
+    const spent = hum => {
+      const b = openBattle('cantor', 1, () => { if (hum) G.skills.s_hum = 1; });
+      const p = playerTurn(b);
+      p.voice = 90;
+      const before = p.voice;
+      R.battleSong('tending');
+      assert(b.anim && b.anim.action.kind === 'song' && b.anim.action.id === 'tending', 'battle Tending never started its action');
+      resolveAnim(b);
+      const cost = before - p.voice;
+      clearBattle();
+      return cost;
+    };
+    const plain = spent(false), hum = spent(true);
+    assert(plain === 11 && hum === 10, 'battle Tending cost ' + plain + '/' + hum + ' voice, expected 11/10');
+    return 'battle Tending 11->10 voice';
+  });
+
+  check('forks: Scavenger raises battle victory gold as it does in the field', () => pinned(() => {
+    const gold = scavenge => {
+      const b = openBattle('blade', 1, () => { if (scavenge) G.skills.h_scavenge = 1; });
+      playerTurn(b);
+      const foe = b.foes[0];
+      G.player.gold = 0;
+      foe.hp = 1; foe.maxHp = 1;
+      R.battleCommand('attack');
+      R.battleTarget(foe.id);
+      resolveAnim(b);
+      const won = b.result && b.result.gold;
+      const wallet = G.player.gold;
+      clearBattle();
+      return { won, wallet };
+    };
+    const plain = gold(false), scav = gold(true);
+    assert(plain.won === 4 && plain.wallet === 4 && scav.won === 6 && scav.wallet === 6,
+      'battle victory gold ' + plain.won + '/' + scav.won + ' reported, ' + plain.wallet + '/' + scav.wallet + ' awarded; expected 4/6');
+    return 'battle victory 4->6 gold (reported and awarded)';
+  }));
+
+  check('forks: Trailwise raises battle item healing as it does in the field', () => {
+    const use = (trail, id) => {
+      const b = openBattle('blade', 1, () => {
+        if (trail) G.skills.h_trail = 1;
+        G.inv.tonic = 3; G.inv.honey = 3;
+      });
+      const p = playerTurn(b);
+      const before = G.inv[id] || 0;
+      p.maxHp = 500; p.hp = 1; p.maxVoice = 100; p.voice = 0;
+      R.battleItem(id);
+      R.battleTarget(p.id);
+      resolveAnim(b);
+      const gained = id === 'tonic' ? p.hp - 1 : p.voice;
+      const used = before - (G.inv[id] || 0);
+      clearBattle();
+      return { gained, used };
+    };
+    const plainTonic = use(false, 'tonic'), trailTonic = use(true, 'tonic');
+    const plainHoney = use(false, 'honey'), trailHoney = use(true, 'honey');
+    assert(plainTonic.gained === 42 && trailTonic.gained === 57,
+      'battle tonic healed ' + plainTonic.gained + '/' + trailTonic.gained + ', expected 42/57');
+    assert(plainHoney.gained === 30 && trailHoney.gained === 40,
+      'battle honey restored ' + plainHoney.gained + '/' + trailHoney.gained + ', expected 30/40');
+    assert(plainTonic.used === 1 && trailTonic.used === 1 && plainHoney.used === 1 && trailHoney.used === 1,
+      'battle items consumed ' + plainTonic.used + '/' + trailTonic.used + ' tonics and ' + plainHoney.used + '/' + trailHoney.used + ' honeys, expected 1 each');
+    return 'battle tonic 42->57, honey 30->40, one item consumed';
   });
 
   check('callings: Archivist and Penitent auras reach the battle line', () => pinned(() => {
