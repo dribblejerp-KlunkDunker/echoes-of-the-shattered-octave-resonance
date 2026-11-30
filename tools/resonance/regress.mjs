@@ -152,7 +152,8 @@ async function main() {
   console.log('Resonance regression harness');
   console.log('  route:   eight-zone spine + Book One');
   console.log('  saves:   v1 split-zone + codex migration, v2 roundtrip');
-  console.log('  combat:  boss HP pools + deterministic battle moves\n');
+  console.log('  progression: level cap, points, forks and fork effects, starting nodes, prerequisites, node costs, all six calling auras');
+  console.log('  combat:  boss HP pools + deterministic battle moves + song contracts\n');
   for (const check of report.checks) {
     console.log((check.ok ? 'PASS  ' : 'FAIL  ') + check.name + (check.detail ? ' — ' + check.detail : ''));
   }

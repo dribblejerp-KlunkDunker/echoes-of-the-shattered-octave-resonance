@@ -103,6 +103,12 @@ body.cinema #cine .bar { height: 7.4vh; }
 .calling h3 { font: 600 18px var(--font-display); margin: 0 0 4px; color: var(--gold-2); }
 .calling .c-line { font: 11px var(--font-sc); letter-spacing: .18em; text-transform: uppercase; color: var(--gold-dim); margin-bottom: 8px; }
 .calling p { font: 13px/1.45 var(--font-body); color: var(--parch-dim); margin: 0; }
+.c-role { color: var(--gold); font: 9px var(--font-sc); letter-spacing: .16em; text-transform: uppercase; }
+.c-con { color: var(--red-2); }
+.c-party { color: var(--voice); }
+.calling-role { display: inline-block; margin-top: 12px; padding: 3px 8px; border: 1px solid rgba(224,168,78,.22); color: var(--gold); font: 9px var(--font-sc); letter-spacing: .2em; text-transform: uppercase; }
+.trait-line { border-top: 1px solid rgba(224,168,78,.08); padding: 7px 0; font: 12px/1.45 var(--font-body); color: var(--parch-dim); }
+.trait-line b { color: var(--gold); font: 9px var(--font-sc); letter-spacing: .12em; text-transform: uppercase; margin-right: 5px; }
 .calling .c-stats { display: flex; gap: 6px; margin-top: 9px; flex-wrap: wrap; }
 .calling .c-stats span { font-size: 10px; letter-spacing: .06em; padding: 2px 5px; border: 1px solid rgba(224,168,78,.16); color: rgba(236,220,186,.7); }
 .creation-bottom { display: flex; align-items: center; gap: 14px; margin-top: 2vh; flex-wrap: wrap; justify-content: center; }
@@ -345,9 +351,17 @@ body.cinema #cine .bar { height: 7.4vh; }
 .skill-node.taken .sigil { background: var(--gold); color: #17120d; border-color: var(--gold-2); }
 .skill-node.avail { border-color: rgba(224,168,78,.3); }
 .skill-node.avail:hover { border-color: var(--gold); cursor: pointer; }
-.skill-node.locked { opacity: .46; }
+.skill-node.locked { opacity: .62; }
+.skill-node.locked small { color: var(--gold); }
 .skill-points { font: 12px var(--font-sc); color: var(--voice); letter-spacing: .1em; margin-bottom: 14px; }
 .skill-points b { font: 600 18px var(--font-display); color: var(--voice); }
+.skill-cap { float: right; color: var(--gold-dim); font: 9px var(--font-sc); letter-spacing: .08em; text-transform: uppercase; }
+.skill-fork { position: relative; margin: 0 0 7px; padding-left: 11px; border-left: 1px solid rgba(224,168,78,.22); }
+.skill-fork::before { content: ""; position: absolute; left: 0; top: 12px; width: 7px; height: 1px; background: rgba(224,168,78,.4); }
+.skill-fork-label { font: 8px var(--font-sc); letter-spacing: .2em; text-transform: uppercase; color: var(--gold-dim); margin: 0 0 5px 1px; }
+.skill-fork .skill-node { margin-bottom: 5px; }
+.skill-fork .skill-node:last-child { margin-bottom: 0; }
+.alt-tag { display: inline-block; margin-left: 6px; vertical-align: 1px; border: 1px solid rgba(224,168,78,.18); padding: 1px 4px; color: var(--gold-dim); font: 7px var(--font-sc); letter-spacing: .12em; text-transform: uppercase; }
 
 /* crafting */
 .craft-wrap { display: grid; grid-template-columns: 1.1fr .9fr; gap: 22px; }

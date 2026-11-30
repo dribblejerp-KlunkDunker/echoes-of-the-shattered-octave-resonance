@@ -472,13 +472,34 @@ Fixes, with no damage numbers tuned:
 - **Weapon speed:** field swing duration now divides by the weapon's speed; damage is unchanged. Command turn order still uses calling speed.
 - **Guard/DEF split:** documented rather than unified. Field is held/stamina/percentage armour; command is charges/voice/flat subtraction. Iron Guard's stamina reduction and heavy-blow block are field-side; its second charge is command-side.
 - **Encounter simulation:** the harness runs the shared 3-hound level-1 fight for all six callings. With the fixed policy the results are Blade W6 72 HP, Cantor L4 0 HP, Corsair W6 56 HP, Clerk L3 0 HP, Penitent W4 123 HP, Quarry W4 131 HP. These are contract measurements, not a balance verdict; the two losses are consistent with the audit's low-HP, low-mitigation warning.
-- **Harness:** 35/35 checks pass. The new field tests exposed a latent `const dt` reassignment in the hitstop path that would throw on the first field hit; it is now `let dt`.
+- **Harness at the M3.2 close:** 35/35 checks passed. The new field tests exposed a latent `const dt` reassignment in the hitstop path that would throw on the first field hit; it is now `let dt`.
 
 Still open: calling-specific story solutions in at least three main-story scenes, encounter packs, a difficulty option, and a boss retry path. No damage tuning has been done.
 
+### M3.3 — Song-path completion
+
+**Complete.** The four Song-path nodes that the audit listed as incomplete now work in both field and command battle. Four Song checks and six progression checks bring the harness from 35 to 45. No base damage number was tuned.
+
+- **Resonant Chord:** field songs echo once after 0.8 s at half strength (half heal, extra stagger, extra ward or half damage); command-battle songs echo immediately at half strength (party heal, foe damage, one ward turn or named damage).
+- **Voice of the Narrow:** field songs cut action noise from 5.4 to 1.2 and reduce enemy detection to 55% for 6 s; command-battle enemies avoid the singer for 3 rounds while another party member stands.
+- **Cantor's Grace:** the existing 40-point field shield now also exists in command battle and is spent before HP.
+- **Unison:** songs mend the companion on Tending and ward them with a 20-point shield on the other songs in both surfaces; the field shield carries into battle.
+- **Harness:** 45/45 checks passed at that point. The Song checks are Grace's battle shield, Chord's field and battle echo, Narrow's field detection/battle targeting, and Unison's field/battle companion mend and ward. Six progression checks also pin the level-30 cap, one point per level, all six free starting nodes, every skill prerequisite, the full-tree cost at the cap, and the one-time sap point. The M3.4 pass below raises the suite to 52/52 and supersedes that cap.
+
+**Progression cap.** The old 27-node tree cost 26 points against a 30/31-point cap, so every character could eventually own every node. That was not the intended build choice. Tiers 7–9 now cost 2 points: the tree costs 36, and after a free starting node a character needs 35. Level 30 has 30 points and level 31 (with the sap choice) has 31, leaving five and four points short. The cap check learns at most 24 nodes at 30 and 25 at 31, never all 27. This interim cap is superseded by the M3.4 redesign below.
+
+### M3.4 — Level 60 and branching callings
+
+**Complete.** The level cap is 60, one point per level, plus the optional sap point. The three disciplines now have 39 nodes: the original 27 plus four mutually exclusive fork pairs per path. Tiers 1–3 cost 1; tiers 4–6 cost 2; tiers 7–8 cost 4; tier 9 costs 5. A single route through all three paths costs 66 points and the complete tree costs 105, so level 60 (60 points) and level 61 (with the sap point) cannot unlock everything. The menu groups each fork under “Choose one,” shows each node's price, and writes “closed by …” on the sibling that was passed over.
+
+- **Roles and party auras.** The Glass-Hand is a Vanguard whose companion takes 12% less damage; the Cantor is Support with 15% stronger party heals; the Corsair is a Skirmisher granting +8 party speed; the Catalogue Clerk is a Controller granting the party +8% critical chance; the Flambeau Penitent is a Warden reducing party damage from Hush attacks by 10%; the Quarry-Hand is a Bulwark reducing party damage by 8%. Role, strength, weakness and party lines appear in creation and on the character sheet.
+- **Fork effects.** The new alternatives are Duelist's Step, Reaver's Weight, Steadfast, Tideless, Sustaining Hum, Bright Air, Held Breath, Choir of One, Fleet, Scavenger, Trailwise and The Long Road. Each has a runtime effect in the field, command battle, or both; none changes a base damage number.
+- **Harness.** 52/52 checks pass. New checks pin the 60 cap, one point per level to 60, all 39 node prerequisites, the 12 fork locks, the 105-point full-tree cost against the 66-point route and the 60/61 caps, the six calling roles, and all six party-aura behaviors (Vanguard 88, Underpin 92, Refrain 115, Boarding Step +8, Ledger crit, Cinder Ward). The follow-up harness pass drives all 12 fork alternatives through field and battle, including Duelist dodge/parry, Reaver damage/stamina, Steadfast guard, Tideless shards, Sustaining Hum, Bright Air, Held Breath, Choir echoes, Fleet, Scavenger, Trailwise and The Long Road.
+- **UI check.** Desktop at 1440 and narrow widths at 390 and 360 show no horizontal overflow; desktop keeps three columns and narrow becomes one. The skill menu shows 12 fork groups and all 39 nodes, and the creation/character surfaces show the role, strength, weakness and party lines.
+
 ### Next packet
 
-**M3.2 — Calling identity, story half.** Add calling-specific solutions in at least three main-story scenes, then encounter packs that ask for guarding, positioning, song timing, or target priority; no new zones, dependencies, or external art.
+**Calling identity, story half.** Add calling-specific solutions in at least three main-story scenes, then encounter packs that ask for guarding, positioning, song timing, or target priority; no new zones, dependencies, or external art.
 
 ## Definition-of-done status
 

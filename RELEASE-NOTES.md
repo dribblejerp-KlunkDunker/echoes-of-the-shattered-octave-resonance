@@ -1,6 +1,6 @@
 # Resonance — Book One Definitive
 
-**Night Two release notes — 29 November 2026**
+**Night Two release notes — 29 November 2026, updated 30 November for M3.4**
 
 Book One Definitive is the Night Two content pass on the existing Book One build. The book is playable from a fresh chronicle to its ending, and the M2 content queue is complete. This is not yet a public 1.0 release candidate: the 100% render-scale performance gate and a human balance/audio review remain open.
 
@@ -12,14 +12,17 @@ Book One Definitive is the Night Two content pass on the existing Book One build
 - **Codex and journal.** All 24 codex entries follow story order, with 17 main beats tied to chronicle stages. Each of the four parts has a journal recap. Codex progress is saved separately and migrates from older saves.
 - **Audio layers.** Every zone has a synthesized ambient bed, the generative score continues underneath, battles add a low pulse layer, and bosses have a three-note sting. No audio files, samples, or dependencies were added.
 - **Guest battle control.** A co-op guest joins the host's battle as a real party member and can attack, guard, use a calling ability, or sing on their turn. The host remains authoritative.
-- **Calling contracts.** Quick Hands, The Ledger, the glass-fire burn, Load-Bearing, field Iron Guard's heavy-blow block, weapon speed, and the field/command guard split are implemented. The harness is at 35 checks, including a six-calling three-hound simulation. No damage number was tuned.
+- **Calling contracts.** Quick Hands, The Ledger, the glass-fire burn, Load-Bearing, field Iron Guard's heavy-blow block, weapon speed, and the field/command guard split are implemented. The harness is at 52 checks, including a six-calling three-hound simulation and every fork alternative. No damage number was tuned.
+- **Song-path completion.** Resonant Chord echoes each song at half strength, Voice of the Narrow reduces field detection/noise and diverts command targeting, Cantor's Grace shields both surfaces, and Unison mends or wards the companion. Four new harness checks cover the four nodes in field and command battle.
+- **Level 60 and branching paths.** The cap is now 60, one point per level plus the one-time sap point. The three disciplines hold 39 nodes; tiers 4, 6, 8 and 9 fork, and choosing one side closes its sibling. Tiers 1–3 cost 1, 4–6 cost 2, 7–8 cost 4, and tier 9 costs 5. A full route through all three paths costs 66 points; the complete tree costs 105. Level 60 has 60 points and level 61 has 61, so neither can unlock everything. The skill menu groups each fork under a “Choose one” rail and labels closed siblings.
+- **Calling identity.** Each calling now prints a role, a strength, a weakness and a party aura. The Glass-Hand is a Vanguard whose companion takes 12% less damage; the Cantor is Support with 15% stronger party heals; the Corsair is a Skirmisher granting the party +8 speed; the Catalogue Clerk is a Controller granting +8% party critical chance; the Flambeau Penitent is a Warden reducing party damage from Hush attacks by 10%; the Quarry-Hand is a Bulwark reducing party damage by 8%.
 
 ## Compatibility and scope
 
 - No new zones, callings, endings, named characters, or external assets.
 - Saves remain v2; v1 saves migrate without losing quests, flags, inventory, position, or codex progress where the old data still exists.
 - Co-op remains host-authoritative. Items and flee stay with the host; the public PeerJS path was not re-tested in this pass.
-- The work is committed on the feature branch and merged into local main; no push or deployment was performed.
+- The M3.2, M3.3 Song-path and M3.4 progression passes are committed on the feature branch and merged into local main. No push or deployment was performed.
 
 ## Verification
 
@@ -27,7 +30,7 @@ Book One Definitive is the Night Two content pass on the existing Book One build
 |---|---|---|
 | Content graph | `node tools/resonance/validate.mjs` | Pass — 8 zones, 20 dialogue trees, 183 nodes, 18 NPCs, 8 quests, 7 enemies, 4 endings, 24 codex entries |
 | Syntax | `node --check js/resonance/*.js` | Pass — all nine runtime scripts |
-| Regression harness | `node tools/resonance/regress.mjs` | Pass — 35/35 (includes the four boss HP pools, deterministic battle moves and the six-calling hound simulation) |
+| Regression harness | `node tools/resonance/regress.mjs` | Pass — 52/52 (includes the four boss HP pools, deterministic battle moves, the six-calling hound simulation, the four Song-path contracts, all 12 fork effects, level-60 limits, 12 fork locks and all six party auras) |
 | Whitespace | `git diff --check` | Pass |
 | Local page | `python3 -m http.server 3000` | HTTP 200 |
 | Route and saves | regression harness | Book One reaches stage 17/ending; v1 split-zone and codex migration pass; v2 roundtrip passes |

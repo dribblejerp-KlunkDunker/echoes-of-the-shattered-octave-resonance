@@ -127,7 +127,7 @@ RES.UI = (function () {
         <canvas class="c-prev" width="72" height="92" data-prev="${c.id}"></canvas>
         <div class="c-copy"><h3>${esc(c.name)}</h3><div class="c-line">${esc(c.line)}</div>
         <p>${esc(c.blurb)}</p>
-        <div class="c-stats"><span>${c.hp} HP</span><span>${c.voice} voice</span><span>${Math.round(c.stamina)} stam</span><span>${esc(c.passive.split(':')[0])}</span></div></div>
+        <div class="c-stats"><span>${c.hp} HP</span><span>${c.voice} voice</span><span>${Math.round(c.stamina)} stam</span><span>${esc(c.role)}</span><span>${esc(c.passive.split(':')[0])}</span></div></div>
       </button>`).join('');
     for (const b of grid.querySelectorAll('[data-call]')) b.addEventListener('click', () => { selectCalling(b.dataset.call); });
     const sw = $('swatches');
@@ -164,7 +164,7 @@ RES.UI = (function () {
     const c = C.CALLINGS[sel.calling];
     for (const b of document.querySelectorAll('.calling')) b.classList.toggle('sel', b.dataset.call === sel.calling);
     const sum = $('creation-summary');
-    if (sum) sum.innerHTML = `<b style="color:var(--gold-2)">${esc(c.name)}</b><br>${c.hp} health · ${c.voice} voice · ${Math.round(c.stamina)} stamina<br><i>${esc(c.passive)}</i>`;
+    if (sum) sum.innerHTML = `<b style="color:var(--gold-2)">${esc(c.name)}</b><br>${c.hp} health · ${c.voice} voice · ${Math.round(c.stamina)} stamina<br><span class="c-role">${esc(c.role)}</span> · ${esc(c.pros)}<br><span class="c-con">Weakness:</span> ${esc(c.cons)}<br><span class="c-party">Party:</span> ${esc(c.party)}<br><i>${esc(c.passive)}</i>`;
     const sw = $('swatches'); if (sw) for (const b of sw.querySelectorAll('[data-cloak]')) b.classList.toggle('sel', b.dataset.cloak === sel.cloak);
   }
 
@@ -596,6 +596,10 @@ RES.UI = (function () {
           <div class="panel-card" style="margin-top:14px">
             <h3>The Calling</h3>
             <div class="hero-bio">${esc(call.desc)}</div>
+            <div class="calling-role">${esc(call.role)}</div>
+            <div class="trait-line"><b>Strength.</b> ${esc(call.pros)}</div>
+            <div class="trait-line"><b>Weakness.</b> ${esc(call.cons)}</div>
+            <div class="trait-line"><b>Party.</b> ${esc(call.party)}</div>
             <div class="craft-effect" style="margin-top:12px">${esc(call.passive)}</div>
           </div>
         </div>
@@ -657,17 +661,32 @@ RES.UI = (function () {
 
   function renderSkills() {
     const p = G.player;
+    const call = C.CALLINGS[p.callingId] || C.CALLINGS.blade;
     const branches = [['blade', 'Blade'], ['song', 'Song'], ['hedge', 'Hedge']];
-    return header('The Narrow', 'Skill paths', 'One point each level. Three paths, nine notes each — spend them where your chronicle needs them.') + `
-      <div class="skill-points">Points to spend: <b>${p.points}</b></div>
-      <div class="skill-cols">${branches.map(([b, label]) => `
-        <div class="skill-col"><h3>${label}<em>${Object.keys(C.SKILLS).filter(k => C.SKILLS[k].branch === b && G.skills[k]).length} / 9</em></h3>
-        ${Object.keys(C.SKILLS).filter(k => C.SKILLS[k].branch === b).sort((x, y) => C.SKILLS[x].tier - C.SKILLS[y].tier).map(id => {
-          const s = C.SKILLS[id], taken = !!G.skills[id], req = s.req.every(r => G.skills[r]);
-          const avail = !taken && req && p.points > 0;
-          return `<div class="skill-node ${taken ? 'taken' : avail ? 'avail' : 'locked'}" ${avail ? `data-m="learn" data-id="${id}"` : ''}>
-            <div class="sigil">${s.sigil}</div><div><b>${esc(s.name)}</b><p>${esc(s.desc)}</p><small>${taken ? 'kept' : req ? (p.points ? 'available' : 'needs a point') : 'locked by the path'}</small></div></div>`;
-        }).join('')}</div>`).join('')}</div>`;
+    const nodeHTML = id => {
+      const s = C.SKILLS[id], taken = !!G.skills[id], req = C.skillReqMet(id, G.skills);
+      const closedBy = C.skillClosedBy(id, G.skills);
+      const cost = C.skillCost(id), enough = p.points >= cost;
+      const avail = !taken && req && !closedBy && enough;
+      const status = taken ? 'kept' : closedBy ? 'closed by ' + C.SKILLS[closedBy].name : req
+        ? (enough ? 'available · ' + cost + ' point' + (cost === 1 ? '' : 's') : 'needs ' + cost + ' point' + (cost === 1 ? '' : 's'))
+        : 'locked by the path · ' + cost + ' point' + (cost === 1 ? '' : 's');
+      return `<div class="skill-node ${taken ? 'taken' : avail ? 'avail' : 'locked'}" ${avail ? `data-m="learn" data-id="${id}"` : ''}>
+        <div class="sigil">${s.sigil}</div><div><b>${esc(s.name)}${s.alt ? '<em class="alt-tag">fork</em>' : ''}</b><p>${esc(s.desc)}</p><small>${status}</small></div></div>`;
+    };
+    return header('The Narrow', 'Skill paths', 'One point a level to 60. Nine tiers in each path; at a fork, taking one note closes its sibling. The top notes cost 5 points, and a maxed character cannot unlock every path.') + `
+      <div class="skill-points">Points to spend: <b>${p.points}</b><span class="skill-cap">Level ${p.level} / 60 · ${esc(call.role)}</span></div>
+      <div class="skill-cols">${branches.map(([b, label]) => {
+        const nodes = Object.keys(C.SKILLS).filter(k => C.SKILLS[k].branch === b)
+          .sort((x, y) => C.SKILLS[x].tier - C.SKILLS[y].tier || (C.SKILLS[x].alt ? 1 : 0) - (C.SKILLS[y].alt ? 1 : 0));
+        const tiers = {};
+        for (const id of nodes) (tiers[C.SKILLS[id].tier] = tiers[C.SKILLS[id].tier] || []).push(id);
+        const learned = nodes.filter(k => G.skills[k]).length;
+        return `<div class="skill-col"><h3>${label}<em>${learned} / 9</em></h3>
+          ${Object.keys(tiers).sort((x, y) => x - y).map(tier => tiers[tier].length > 1
+            ? `<div class="skill-fork"><div class="skill-fork-label">Choose one</div>${tiers[tier].map(nodeHTML).join('')}</div>`
+            : tiers[tier].map(nodeHTML).join('')).join('')}</div>`;
+      }).join('')}</div>`;
   }
 
   function renderCraft() {
@@ -1163,7 +1182,7 @@ RES.UI = (function () {
     const b = G.battle, a = b.active;
     battleEls.cmd.innerHTML = `<div class="bt-who"><b>${esc(a.name)}</b><span>songs · ${Math.floor(a.voice)} voice</span></div>
       <div class="bt-list">${a.songs.map((id, i) => {
-        const s = RES.GAME.SONGS[id]; const cost = Math.round(s.cost * (G.net.role === 'guest' ? 1 : (G.skills.s_breath ? .8 : 1)) * (a.calling === 'cantor' ? .8 : 1));
+        const s = RES.GAME.SONGS[id]; const cost = Math.round(s.cost * (G.net.role === 'guest' ? 1 : (G.skills.s_breath ? .8 : 1) * (G.skills.s_hum ? .9 : 1)) * (a.calling === 'cantor' ? .8 : 1));
         return `<button class="bt-row" data-b="song:${id}" ${a.voice < cost ? 'disabled' : ''}><b>${i + 1}</b><span>${esc(s.name)}<em>${esc(s.desc)}</em></span><i>${cost}</i></button>`;
       }).join('')}</div><div class="bt-foot"><button class="bt-back" data-b="back">← Back</button></div>`;
   }

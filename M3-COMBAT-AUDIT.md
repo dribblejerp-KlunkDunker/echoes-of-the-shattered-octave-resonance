@@ -3,7 +3,7 @@
 **Date:** 29 November 2026
 **Build:** `fresh-clone-final`, after the M2 close-out
 **Scope:** baseline audit plus the M3.1 contract repair and M3.2 owed-contract completion recorded at the end. No damage tuning, no new zones or assets. The overnight work was committed on the feature branch and merged into local main at close-out.
-**Revision:** M3.1 contract repair and the M3.2 owed-contract completion applied (see [M3.1 outcome](#m31--contract-repair-outcome) and [M3.2 completion](#m32--owed-contract-completion)); boss HP pools are distinct and the harness is at 35/35.
+**Revision:** M3.1 contract repair, the M3.2 owed-contract completion, the M3.3 Song-path completion, and the M3.4 level-60 branching pass applied (see [M3.1 outcome](#m31--contract-repair-outcome), [M3.2 completion](#m32--owed-contract-completion), [M3.3 completion](#m33--song-path-completion) and [M3.4 progression](#m34--level-60-branching-paths-and-calling-roles)); boss HP pools are distinct and the harness is at 52/52.
 
 ## Verdict
 
@@ -143,7 +143,7 @@ At audit time none of the six printed passives had a dedicated implementation. M
 
 Other combat-wide gaps that matter before tuning:
 
-- `s_chord`, `s_narrow` and `s_unison` have no complete combat implementation. `s_grace`'s 40-point shield now soaks field damage (M3.1), but it still has no battle-side effect.
+- M3.3 closed the Song-path gaps: `s_chord`, `s_narrow`, `s_grace` and `s_unison` now have field and command-battle effects. See [M3.3](#m33--song-path-completion).
 - `s_breath` works in both surfaces. `s_tending`, `s_fifth`, `s_root` and `s_name` have both field and battle effects, with different numbers.
 - `b_riposte`, `b_blooded`, `b_unbroken`, `b_whirl` and `b_momentum` are field-only. `b_execute` uses “staggered” in the field but “below 35% HP” in battle. `b_glass` behaves differently in each.
 - The Cantor's free Tending Chorus (28, all party) and the paid Tending Note (32, all party) occupy the same role; the free ability is the better default unless voice is needed for a different song.
@@ -196,7 +196,7 @@ The costs are provisional contract values, not tuned balance. A spent or resting
 
 **Harness (at the M3.1 close).** `node tools/resonance/regress.mjs` was 29 checks. The ten new battle checks pin `Math.random`, start battles through the public API, hand the player a turn, resolve commands through the real animation timer, and assert: Glass Cut target/damage, all six abilities' target/cost/rest, the Boarding Pistol, the Weaver shield, stagger, guard absorb counts, the Grace shield, off-hand DEF, the Cantor discount and the third-hit shard. The M3.2 section below adds six more.
 
-**M3.2 completion.** The five items still owed at the end of M3.1 were closed in the next pass; see [M3.2 — owed contract completion](#m32--owed-contract-completion). The harness is now 35 checks.
+**M3.2 completion.** The five items still owed at the end of M3.1 were closed in the next pass; see [M3.2 — owed contract completion](#m32--owed-contract-completion). The harness closed that pass at 35 checks; M3.3 and the progression checks below raise it to 45.
 
 ## M3.2 — owed contract completion
 
@@ -237,6 +237,31 @@ Iron Guard's printed 35% stamina reduction and "one heavy blow" are field-side; 
 
 This is a contract measurement, not a win-rate or balance verdict. The Cantor and Clerk losses match the audit's warning about their low pools and lack of mitigation. No damage number was changed in response.
 
-**Harness.** `node tools/resonance/regress.mjs` is now 35/35 checks. Six new checks cover the four owed passives, weapon speed and the six-calling encounter. The field tests exposed a latent `const dt` reassignment in the hitstop path that would throw on the first field hit; it is now `let dt`.
+**Harness at the M3.2 close.** `node tools/resonance/regress.mjs` was 35/35 checks. Six new checks covered the four owed passives, weapon speed and the six-calling encounter. The field tests exposed a latent `const dt` reassignment in the hitstop path that would throw on the first field hit; it is now `let dt`.
+
+## M3.3 — Song-path completion
+
+Recorded 30 November 2026. The four Song-path nodes that had no complete combat effect now have one in both field and command battle. No base damage number was tuned; Chord echoes the existing effects at half strength.
+
+| Node | Field | Command battle |
+|---|---|---|
+| **Resonant Chord** (`s_chord`) | The resolved song echoes after 0.8 s at half strength: Tending heals for half again; Fifth adds 1.3 s of stagger (capped at 4.2 s); Root adds 6 s of ward (capped at 24 s); Name deals half damage and refreshes 1.7 s of stagger. | The song echoes immediately at half strength: Tending heals the party for `16 × power`; Fifth deals `10.5 × power` to every living foe; Root adds one ward turn (3 → 4); Name deals `26 × power` to the named target. |
+| **Voice of the Narrow** (`s_narrow`) | For 6 s after a song, the singer's action noise falls from 5.4 to 1.2 and idle enemies need to be 45% closer to notice them (`aggro × 1.4 × 0.55`). | For 3 rounds, enemies choose any other living party member before the singer. If the singer stands alone, they remain a valid target. |
+| **Cantor's Grace** (`s_grace`) | The existing 40-point shield is granted on cast and is spent before health in `damagePlayer()`. | The same 40-point shield is granted on cast; `battleDamage()` spends it before HP. A fully absorbed blow leaves health unchanged. |
+| **Unison** (`s_unison`) | Tending mends the companion for the song's healing; every other song grants a 20-point companion shield (10 more if Chord echoes it), capped at 40. The field shield carries into the next battle. | Every song grants the living companion a 20-point shield, capped at 40; Tending already mends the whole party, including the companion. |
+
+**State hygiene.** Field echo and Narrow timers are cleared on zone change and battle entry, so a song cannot resolve into a stale target or leak a field buff into a later scene.
+
+**Harness.** `node tools/resonance/regress.mjs` was **45/45** at that point. Four checks cover each Song node in both surfaces: Grace 40 → 30 with HP held in command battle; Chord field ward 11.8 → 16.9 and battle ward 3 → 4; Narrow noise 5.4 → 1.2 with the battle target moved to the companion; Unison field/battle mend plus a 20-point shield that soaks a hound hit. Six further checks pin the level-30 cap, one point per level, all six free starting nodes, every skill's prerequisite refusal/acceptance, the full-tree cost at the cap, and the one-time sap point. The M3.4 pass below raises the suite to 52/52 and supersedes that cap.
 
 **Still open.** Calling-specific story solutions in at least three main-story scenes, encounter packs, a difficulty option and a boss retry path remain M3 work. Damage tuning still waits on those.
+
+## M3.4 — Level 60, branching paths and calling roles
+
+Recorded 30 November 2026. The interim 27-node, level-30 cap is superseded. The level cap is now 60, one point per level, and the optional sap choice makes 61 possible. The three disciplines hold 39 nodes: the original 27 plus four fork pairs per path. Tiers 4, 6, 8 and 9 are forks; taking one side closes its sibling.
+
+Tier prices are 1 point for tiers 1–3, 2 for tiers 4–6, 4 for tiers 7–8, and 5 for tier 9. A single route through all three paths costs 66 points; the complete tree, including every alternate, costs 105. Level 60 has 60 points and level 61 has 61, so a maxed character cannot unlock everything. The skill menu groups forks under “Choose one,” prints each node's price, and writes “closed by …” on a passed-over sibling.
+
+Each calling now has a role, a printed strength and weakness, and a party aura: Vanguard (companion takes 12% less damage), Support (party heals +15%), Skirmisher (party +8 speed), Controller (party +8% critical chance), Warden (party takes 10% less from Hush attacks), and Bulwark (party takes 8% less damage). These are real battle-line modifiers, not only labels. The twelve new fork effects are Duelist's Step, Reaver's Weight, Steadfast, Tideless, Sustaining Hum, Bright Air, Held Breath, Choir of One, Fleet, Scavenger, Trailwise and The Long Road; none changes a base damage number.
+
+**Harness.** 52/52. New checks cover the 60 cap, one point per level to 60, all 39 node prerequisites, the 12 fork locks, all 12 fork alternatives in field and battle, the 105-point full-tree cost against the 66-point route and the 60/61 caps, the six calling roles, and all six party-aura behaviors. The UI was checked at 1440, 390 and 360 CSS pixels with no horizontal overflow; 12 fork groups and 39 nodes render, and the role/weakness/party copy appears in creation and on the character sheet.

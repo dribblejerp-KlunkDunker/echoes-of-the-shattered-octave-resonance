@@ -19,6 +19,10 @@ RES.CONTENT = (function () {
       id: 'blade', name: 'Glass-Hand', hz: '174 Hz', sigil: 'glass',
       line: 'A bore-hand whose left arm is seam-glass.',
       blurb: 'Close the distance. Let the tideline pay for every victory.',
+      role: 'Vanguard',
+      pros: 'High health and melee pressure; kills mend you.',
+      cons: 'Low voice and no ranged answer.',
+      party: 'Vanguard — your companion takes 12% less damage while you stand.',
       desc: 'You worked a bore-head for the Consortium until a seam broke wrong and the glass found your hand. It drinks what it breaks. You keep it wrapped.',
       hp: 120, voice: 30, stamina: 100, speed: 1.0,
       weapon: 'sword', armor: 'jerkin', cloak: '#6f2f26',
@@ -30,6 +34,10 @@ RES.CONTENT = (function () {
       id: 'cantor', name: 'Cantor', hz: '174 Hz', sigil: 'note',
       line: 'A parish singer with no blade and a deep song-list.',
       blurb: 'Stay behind the blade. Mend what is broken. Spend your voice where it changes the room.',
+      role: 'Support',
+      pros: 'Deep voice, cheap songs, and the strongest heals in the line.',
+      cons: 'Lowest health and light armour; weak alone.',
+      party: 'Refrain — every party battle heal is 15% stronger.',
       desc: 'An old orchard-cantor taught you the tending note and the falling fifth. You followed your parish north when the reeds went. You have never carried a sword.',
       hp: 92, voice: 80, stamina: 90, speed: 1.0,
       weapon: 'knife', armor: 'gambeson', cloak: '#2f5a4a',
@@ -41,6 +49,10 @@ RES.CONTENT = (function () {
       id: 'corsair', name: 'Corsair', hz: '639 Hz', sigil: 'shot',
       line: 'Rust Coast crew, put down inland and not sent for.',
       blurb: 'Hit first, move often, and never let anything corner you.',
+      role: 'Skirmisher',
+      pros: 'Fastest walk and dodge; Quick Hands reloads your pistol.',
+      cons: 'Thin staying power and little voice for songs.',
+      party: 'Boarding Step — the whole party gains +8 speed in battle.',
       desc: 'Seven crews, six ports you cannot pronounce, one inland run that left you at a mast in the Reach. You count casks, cartridges, shares and miles to salt water.',
       hp: 104, voice: 34, stamina: 112, speed: 1.08,
       weapon: 'pistol', armor: 'jerkin', cloak: '#8a5a2b',
@@ -52,6 +64,10 @@ RES.CONTENT = (function () {
       id: 'archivist', name: 'Catalogue Clerk', hz: '741 Hz', sigil: 'book',
       line: 'A conscripted clerk who walked out of a harvest-house.',
       blurb: 'Read the room before it reads you.',
+      role: 'Controller',
+      pros: 'Reads enemy intent, finds lore, and lands critical hits.',
+      cons: 'Low health and a light knife; poor in a straight fight.',
+      party: 'The Ledger — the party gains +8% critical chance.',
       desc: 'The Office taught you to copy a name without reading it. You read them anyway. You left the coat on its peg and walked out with nothing of theirs but what you remember.',
       hp: 88, voice: 60, stamina: 92, speed: 1.02,
       weapon: 'knife', armor: 'hood', cloak: '#3c3a44',
@@ -63,6 +79,10 @@ RES.CONTENT = (function () {
       id: 'penitent', name: 'Flambeau Penitent', hz: '285 Hz', sigil: 'flame',
       line: 'A bearer of the glass-fire who stopped after one Rite.',
       blurb: 'Slow and loud, but hard to put down.',
+      role: 'Warden',
+      pros: 'Heavy health and Glass-fire burns that keep working.',
+      cons: 'Slow, loud, and thin on voice.',
+      party: 'Cinder Ward — the party takes 10% less from Hush attacks.',
       desc: 'You carried for the Flambeaux eleven years and held no rank. Then a Rite went wrong and the chapter wrote it down as right. You keep the ash in a jar.',
       hp: 138, voice: 46, stamina: 96, speed: .94,
       weapon: 'mace', armor: 'chain', cloak: '#5a2a22',
@@ -74,6 +94,10 @@ RES.CONTENT = (function () {
       id: 'quarry', name: 'Quarry-Hand', hz: '396 Hz', sigil: 'stone',
       line: 'A stonecutter come for scrip and a cage-ride.',
       blurb: 'Solve it with muscle and let the singers handle the rest.',
+      role: 'Bulwark',
+      pros: 'Highest health and stamina; Load-Bearing holds the guard.',
+      cons: 'Lowest voice and the slowest step.',
+      party: 'Underpin — the party takes 8% less damage.',
       desc: 'You cut millstones down the Flume until the Consortium bought the quarry and stopped wanting stone. You know the sound rock makes before it goes.',
       hp: 156, voice: 22, stamina: 124, speed: .96,
       weapon: 'maul', armor: 'brig', cloak: '#4b4437',
@@ -82,6 +106,34 @@ RES.CONTENT = (function () {
       start: { tonic: 2, pellets: 1 },
     },
   };
+
+  // The top notes are deliberately expensive. A single route through all
+  // three paths costs 66 points; the level-60 cap grants 60 (61 with the sap
+  // choice), so a maxed character still has to leave tiers behind.
+  function skillCost(id) {
+    const s = SKILLS[id];
+    if (!s) return 1;
+    if (s.tier >= 9) return 5;
+    if (s.tier >= 7) return 4;
+    if (s.tier >= 4) return 2;
+    return 1;
+  }
+
+  function skillReqMet(id, learned) {
+    const s = SKILLS[id];
+    if (!s) return false;
+    const has = learned || {};
+    if (!(s.req || []).every(r => has[r])) return false;
+    if (s.reqAny && s.reqAny.length && !s.reqAny.some(r => has[r])) return false;
+    return true;
+  }
+
+  function skillClosedBy(id, learned) {
+    const s = SKILLS[id];
+    if (!s || !s.excludes) return null;
+    const has = learned || {};
+    return s.excludes.find(r => has[r]) || null;
+  }
 
   // ---------------------------------------------------------------- items
   // ids follow js/data.js where the item exists there.
@@ -161,37 +213,50 @@ RES.CONTENT = (function () {
   ];
 
   // ---------------------------------------------------------------- skills
-  // Three paths, nine nodes each. One point a level; the first is free at 1.
+  // Three paths, nine tiers each. Four tiers fork: taking one side closes the
+  // other. One point per level to 60; the first node is free at level 1.
   const SKILLS = {
     b_edge:    { branch: 'blade', tier: 1, sigil: '✦', name: 'Keen Edge', desc: 'Light attacks deal +15% damage.', req: [] },
     b_momentum:{ branch: 'blade', tier: 2, sigil: '➤', name: 'Momentum', desc: 'The third light hit staggers for 40% more.', req: ['b_edge'] },
     b_riposte: { branch: 'blade', tier: 3, sigil: '⟡', name: 'Riposte', desc: 'A perfect parry opens a heavy counter for 2.2 s.', req: ['b_momentum'] },
-    b_guard:   { branch: 'blade', tier: 4, sigil: '⛨', name: 'Iron Guard', desc: 'Guard costs 35% less stamina and blocks one heavy blow.', req: ['b_riposte'] },
-    b_whirl:   { branch: 'blade', tier: 5, sigil: '❋', name: 'Whirl', desc: 'Charged attacks strike all around you.', req: ['b_guard'] },
-    b_execute: { branch: 'blade', tier: 6, sigil: '☠', name: 'Executioner', desc: '+45% damage to staggered enemies.', req: ['b_whirl'] },
-    b_blooded: { branch: 'blade', tier: 7, sigil: '❖', name: 'Blooded', desc: 'Kills restore 10% health.', req: ['b_execute'] },
-    b_unbroken:{ branch: 'blade', tier: 8, sigil: '✧', name: 'Unbroken', desc: 'Survive one killing blow between rests.', req: ['b_blooded'] },
-    b_glass:   { branch: 'blade', tier: 9, sigil: '◈', name: 'Glass Tideline', desc: 'Every hit leaves glass shards that cut again.', req: ['b_unbroken'] },
+    b_guard:   { branch: 'blade', tier: 4, sigil: '⛨', name: 'Iron Guard', desc: 'Guard costs 35% less stamina and blocks one heavy blow.', req: ['b_riposte'], excludes: ['b_duelist'] },
+    b_duelist: { branch: 'blade', tier: 4, sigil: '⟢', name: "Duelist's Step", desc: 'Dodge costs 20% less; a perfect parry holds the opening 1 s longer.', req: ['b_riposte'], excludes: ['b_guard'], alt: true },
+    b_whirl:   { branch: 'blade', tier: 5, sigil: '❋', name: 'Whirl', desc: 'Charged attacks strike all around you.', reqAny: ['b_guard', 'b_duelist'] },
+    b_execute: { branch: 'blade', tier: 6, sigil: '☠', name: 'Executioner', desc: '+45% damage to staggered enemies.', req: ['b_whirl'], excludes: ['b_reaver'] },
+    b_reaver:  { branch: 'blade', tier: 6, sigil: '⚒', name: "Reaver's Weight", desc: 'Heavy attacks deal +18% and restore 5 stamina when they land.', req: ['b_whirl'], excludes: ['b_execute'], alt: true },
+    b_blooded: { branch: 'blade', tier: 7, sigil: '❖', name: 'Blooded', desc: 'Kills restore 10% health.', reqAny: ['b_execute', 'b_reaver'] },
+    b_unbroken:{ branch: 'blade', tier: 8, sigil: '✧', name: 'Unbroken', desc: 'Survive one killing blow between rests.', req: ['b_blooded'], excludes: ['b_steadfast'] },
+    b_steadfast:{ branch: 'blade', tier: 8, sigil: '⌁', name: 'Steadfast', desc: 'Guard takes 10% less damage; battle guard holds one extra blow.', req: ['b_blooded'], excludes: ['b_unbroken'], alt: true },
+    b_glass:   { branch: 'blade', tier: 9, sigil: '◈', name: 'Glass Tideline', desc: 'Every hit leaves glass shards that cut again.', reqAny: ['b_unbroken', 'b_steadfast'], excludes: ['b_tideless'] },
+    b_tideless:{ branch: 'blade', tier: 9, sigil: '◇', name: 'Tideless', desc: 'Every light hit leaves a glass shard, not only every third.', reqAny: ['b_unbroken', 'b_steadfast'], excludes: ['b_glass'], alt: true },
 
     s_tending: { branch: 'song', tier: 1, sigil: '♪', name: 'Tending Note', desc: 'Unlocks the mending song.', req: [] },
     s_breath:  { branch: 'song', tier: 2, sigil: '◌', name: 'Deep Breath', desc: '+30 voice and faster recovery.', req: ['s_tending'] },
     s_fifth:   { branch: 'song', tier: 3, sigil: '♭', name: 'Falling Fifth', desc: 'Unlocks the stunning fifth.', req: ['s_breath'] },
-    s_root:    { branch: 'song', tier: 4, sigil: '⌂', name: 'Root Note', desc: 'Unlocks the ward of the Root.', req: ['s_fifth'] },
-    s_name:    { branch: 'song', tier: 5, sigil: '✍', name: 'Read the Name', desc: 'Unlocks the name that stops a bell.', req: ['s_root'] },
-    s_chord:   { branch: 'song', tier: 6, sigil: '♬', name: 'Resonant Chord', desc: 'Songs echo once more, weaker.', req: ['s_name'] },
-    s_narrow:  { branch: 'song', tier: 7, sigil: '◍', name: 'Voice of the Narrow', desc: 'Songs draw far less attention.', req: ['s_chord'] },
-    s_grace:   { branch: 'song', tier: 8, sigil: '❀', name: "Cantor's Grace", desc: 'Casting grants a 40-point shield.', req: ['s_narrow'] },
-    s_unison:  { branch: 'song', tier: 9, sigil: '❂', name: 'Unison', desc: 'Songs also mend or ward your companion.', req: ['s_grace'] },
+    s_root:    { branch: 'song', tier: 4, sigil: '⌂', name: 'Root Note', desc: 'Unlocks the ward of the Root.', req: ['s_fifth'], excludes: ['s_hum'] },
+    s_hum:     { branch: 'song', tier: 4, sigil: '∿', name: 'Sustaining Hum', desc: 'Songs cost 10% less voice; Tending Note mends 10% more.', req: ['s_fifth'], excludes: ['s_root'], alt: true },
+    s_name:    { branch: 'song', tier: 5, sigil: '✍', name: 'Read the Name', desc: 'Unlocks the name that stops a bell.', reqAny: ['s_root', 's_hum'] },
+    s_chord:   { branch: 'song', tier: 6, sigil: '♬', name: 'Resonant Chord', desc: 'Songs echo once more, weaker.', req: ['s_name'], excludes: ['s_bright'] },
+    s_bright:  { branch: 'song', tier: 6, sigil: '☼', name: 'Bright Air', desc: 'Songs deal +20%; the Root Note holds one more battle turn.', req: ['s_name'], excludes: ['s_chord'], alt: true },
+    s_narrow:  { branch: 'song', tier: 7, sigil: '◍', name: 'Voice of the Narrow', desc: 'Songs draw far less attention.', reqAny: ['s_chord', 's_bright'] },
+    s_grace:   { branch: 'song', tier: 8, sigil: '❀', name: "Cantor's Grace", desc: 'Casting grants a 40-point shield.', req: ['s_narrow'], excludes: ['s_hold'] },
+    s_hold:    { branch: 'song', tier: 8, sigil: '⊂', name: 'Held Breath', desc: 'Songs grant every ally a 12-point ward.', req: ['s_narrow'], excludes: ['s_grace'], alt: true },
+    s_unison:  { branch: 'song', tier: 9, sigil: '❂', name: 'Unison', desc: 'Songs also mend or ward your companion.', reqAny: ['s_grace', 's_hold'], excludes: ['s_choir'] },
+    s_choir:   { branch: 'song', tier: 9, sigil: '❍', name: 'Choir of One', desc: 'Song echoes repeat at 75% strength instead of half.', reqAny: ['s_grace', 's_hold'], excludes: ['s_unison'], alt: true },
 
     h_step:    { branch: 'hedge', tier: 1, sigil: '❧', name: 'Quiet Step', desc: 'Move 15% faster; enemies notice you later.', req: [] },
     h_forager: { branch: 'hedge', tier: 2, sigil: '✿', name: 'Forager', desc: 'Harvest nodes give double.', req: ['h_step'] },
     h_nine:    { branch: 'hedge', tier: 3, sigil: '➶', name: 'Nine Lives', desc: 'Dodge costs 30% less stamina.', req: ['h_forager'] },
-    h_second:  { branch: 'hedge', tier: 4, sigil: '↻', name: 'Second Wind', desc: 'Stamina returns twice as fast between blows.', req: ['h_nine'] },
-    h_lamp:    { branch: 'hedge', tier: 5, sigil: '☼', name: 'Lantern-Keeper', desc: 'Your lamp burns brighter and reveals hidden things.', req: ['h_second'] },
-    h_field:   { branch: 'hedge', tier: 6, sigil: '✚', name: 'Fieldcraft', desc: 'Brew tonics anywhere, without a bench.', req: ['h_lamp'] },
-    h_trophy:  { branch: 'hedge', tier: 7, sigil: '❦', name: 'Trophy', desc: '+25% experience from kills and quests.', req: ['h_field'] },
-    h_watch:   { branch: 'hedge', tier: 8, sigil: '☾', name: 'Long Watch', desc: 'Resting restores all voice and one extra tonic charge.', req: ['h_trophy'] },
-    h_ear:     { branch: 'hedge', tier: 9, sigil: '◉', name: 'Hollow Ear', desc: 'Enemy wind-ups are telegraphed half a second sooner.', req: ['h_watch'] },
+    h_second:  { branch: 'hedge', tier: 4, sigil: '↻', name: 'Second Wind', desc: 'Stamina returns twice as fast between blows.', req: ['h_nine'], excludes: ['h_fleet'] },
+    h_fleet:   { branch: 'hedge', tier: 4, sigil: '⋙', name: 'Fleet', desc: 'Move 10% faster and dodge costs 15% less.', req: ['h_nine'], excludes: ['h_second'], alt: true },
+    h_lamp:    { branch: 'hedge', tier: 5, sigil: '☼', name: 'Lantern-Keeper', desc: 'Your lamp burns brighter and reveals hidden things.', reqAny: ['h_second', 'h_fleet'] },
+    h_field:   { branch: 'hedge', tier: 6, sigil: '✚', name: 'Fieldcraft', desc: 'Brew tonics anywhere, without a bench.', req: ['h_lamp'], excludes: ['h_scavenge'] },
+    h_scavenge:{ branch: 'hedge', tier: 6, sigil: '❦', name: 'Scavenger', desc: 'Enemies drop 50% more gold; harvest nodes give one extra.', req: ['h_lamp'], excludes: ['h_field'], alt: true },
+    h_trophy:  { branch: 'hedge', tier: 7, sigil: '✧', name: 'Trophy', desc: '+25% experience from kills and quests.', reqAny: ['h_field', 'h_scavenge'] },
+    h_watch:   { branch: 'hedge', tier: 8, sigil: '☾', name: 'Long Watch', desc: 'Resting restores all voice and one extra tonic charge.', req: ['h_trophy'], excludes: ['h_trail'] },
+    h_trail:   { branch: 'hedge', tier: 8, sigil: '⌘', name: 'Trailwise', desc: 'Tonics restore 15 more health and 10 more voice.', req: ['h_trophy'], excludes: ['h_watch'], alt: true },
+    h_ear:     { branch: 'hedge', tier: 9, sigil: '◉', name: 'Hollow Ear', desc: 'Enemy wind-ups are telegraphed half a second sooner.', reqAny: ['h_watch', 'h_trail'], excludes: ['h_longroad'] },
+    h_longroad:{ branch: 'hedge', tier: 9, sigil: '⟁', name: 'The Long Road', desc: 'Resting also restores your companion and grants an extra tonic.', reqAny: ['h_watch', 'h_trail'], excludes: ['h_ear'], alt: true },
   };
 
   // ---------------------------------------------------------------- quests
@@ -2061,7 +2126,7 @@ RES.CONTENT = (function () {
   ];
 
   return {
-    CALLINGS, ITEMS, RECIPES, SKILLS, QUESTS, NPCS, CROWD, DIALOGUES: D, ENEMIES, SPAWNS,
+    CALLINGS, ITEMS, RECIPES, SKILLS, skillCost, skillReqMet, skillClosedBy, QUESTS, NPCS, CROWD, DIALOGUES: D, ENEMIES, SPAWNS,
     ZONES, LAMPS, GATES, PICKUPS, BENCH, STONES, CRATES, SKEPS, BOUGH, SCREE, WAGON, FLEECE, BOSS_GATE,
     AEGIS, PRESS, WEAVER, TOMBS, SILK, VALVE, LIFTTANK, WEARER, SIGNS, CODEX, ENDINGS,
     CODEX_ORDER, CODEX_BEATS, JOURNAL_RECAPS,

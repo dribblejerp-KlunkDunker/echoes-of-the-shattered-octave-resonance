@@ -18,6 +18,7 @@ RES.GAME = (function () {
   const SAVE_KEY = 'octave.resonance.save.v1';
   const GUEST_SAVE_KEY = 'octave.resonance.guest.v1';
   const SAVE_VERSION = 2;
+  const LEVEL_CAP = 60;
   const DAY = 720;                       // seconds for a whole day
   let idc = 0;
 
@@ -41,6 +42,8 @@ RES.GAME = (function () {
   function toast(t, cls) { if (RES.UI && RES.UI.toast) RES.UI.toast(t, cls); }
   function sfx(name, a, b) { try { if (E.audio[name]) E.audio[name](a, b); } catch (e) { /* audio is optional */ } }
   function xpNeed(lvl) { return 60 + (lvl - 1) * 42; }
+  function skillReqMet(id) { return C.skillReqMet(id, G.skills); }
+  function skillClosedBy(id) { return C.skillClosedBy(id, G.skills); }
   function item(id) { return C.ITEMS[id] || { name: id, kind: 'mat', icon: 'gear', desc: '' }; }
   function hasItem(id, n) { return (G.inv[id] || 0) >= (n || 1); }
   function giveItem(id, n) {
@@ -77,6 +80,7 @@ RES.GAME = (function () {
       hitDone: false, guarding: false, parryT: 0, riposteT: 0, dodging: 0,
       ward: 0, hurtT: 0, dead: false, radius: 13, height: 96,
       castSong: null, cooldowns: {}, tonic: 3, lureT: 0,
+      shield: 0, narrowT: 0, echoT: 0, echoSong: null, echoTarget: null,
       pistolLoaded: 0, guardHeavyUsed: 0, loadBearingUsed: 0,
     };
     p.inv = {};
@@ -212,7 +216,10 @@ RES.GAME = (function () {
       G.companion.x = x - 40; G.companion.y = y + 10;
     }
     const p = G.player;
-    if (p) { p.x = x; p.y = y; p.action = ''; p.dead = false; }
+    if (p) {
+      p.x = x; p.y = y; p.action = ''; p.dead = false;
+      p.echoT = 0; p.echoSong = null; p.echoTarget = null; p.narrowT = 0;
+    }
     G.projectiles = []; G.telegraphs = []; G.activeLights = []; G.decals = [];
     E.cameraTo(x, y - 40, o.zoom || 1, !!o.snap);
     if (RES.UI) { RES.UI.area(G.zone.def.name, G.zone.def.sub, G.zone.def.kicker); RES.UI.refreshHUD(); }
@@ -301,7 +308,7 @@ RES.GAME = (function () {
     n = Math.round(n * (G.skills.h_trophy ? 1.25 : 1));
     G.player.xp += n;
     let need = xpNeed(G.player.level);
-    while (G.player.xp >= need && G.player.level < 30) {
+    while (G.player.xp >= need && G.player.level < LEVEL_CAP) {
       G.player.xp -= need; G.player.level++; G.player.points++;
       G.player.maxHp += 7; G.player.maxVoice += 4; G.player.maxStamina += 4;
       G.player.hp = G.player.maxHp; G.player.voice = G.player.maxVoice; G.player.stamina = G.player.maxStamina;
@@ -355,7 +362,7 @@ RES.GAME = (function () {
         kind: 'companion', id: 'lyra', name: 'Lyra Ashgrove', x: G.player.x - 40, y: G.player.y + 12,
         fx: 0, fy: 1, speed: 0, phase: 0, look: Object.assign({}, n.look), hp: 140, maxHp: 140,
         voice: 80, maxVoice: 80, state: {}, cooldown: 2, radius: 11, height: 96, weapon: 'knife',
-        mode: 'follow', down: 0, cds: {}, ability: 'tending', portrait: 'lyra',
+        shield: 0, mode: 'follow', down: 0, cds: {}, ability: 'tending', portrait: 'lyra',
       };
       toast('Lyra Ashgrove walks with you, as far as the gate.', 'voice');
     } else if (id === 'kaelen') {
@@ -364,7 +371,7 @@ RES.GAME = (function () {
         kind: 'companion', id: 'kaelen', name: 'Kaelen Vance', x: G.player.x - 40, y: G.player.y + 12,
         fx: 0, fy: 1, speed: 0, phase: 0, look: Object.assign({}, n.look), hp: 210, maxHp: 210,
         voice: 40, maxVoice: 40, state: {}, cooldown: 1, radius: 12, height: 100, weapon: 'longsword',
-        mode: 'follow', down: 0, cds: {}, ability: 'dissonant', portrait: 'kaelen',
+        shield: 0, mode: 'follow', down: 0, cds: {}, ability: 'dissonant', portrait: 'kaelen',
       };
       toast('Kaelen Vance walks with you.', 'voice');
     }
@@ -424,6 +431,7 @@ RES.GAME = (function () {
       hits++;
       let dmg = base * rand(.92, 1.08);
       let crit = Math.random() < .12 + (p.look.luck || 0) * .002;
+      if (heavy && G.skills.b_reaver) dmg *= 1.18;
       if (G.skills.b_edge && !heavy) dmg *= 1.15;
       if (G.skills.b_riposte && p.riposteT > 0) dmg *= 2.2;
       if (G.skills.b_execute && en.staggerT > 0) dmg *= 1.45;
@@ -441,9 +449,10 @@ RES.GAME = (function () {
         E.spark(en.x, en.y - 44, '#ff9a5a', 10, 170);
       }
       if (G.skills.b_momentum && p.combo === 2 && !heavy) en.poise -= 12;
-      if (G.skills.b_glass) {
+      if (G.skills.b_glass || (G.skills.b_tideless && !heavy)) {
         for (let i = 0; i < 3; i++) E.addParticle({ x: en.x, y: en.y - 40, vx: rand(-60, 60), vy: rand(-90, -20), life: .7, max: .7, size: 2.5, col: '#8ee6d2', type: 'streak', grav: 300, glow: true });
-        if (!en.shardT || en.shardT <= 0) { en.shardT = 2; en.shardDmg = (en.shardDmg || 0) + 4; }
+        if (G.skills.b_tideless && !heavy) { en.shardT = Math.max(en.shardT || 0, 2); en.shardDmg = (en.shardDmg || 0) + 4; }
+        else if (!en.shardT || en.shardT <= 0) { en.shardT = 2; en.shardDmg = (en.shardDmg || 0) + 4; }
       }
       if (G.skills.b_blooded && en.hp <= 0) g.heal(Math.round(p.maxHp * .1));
       p.riposteT = 0;
@@ -453,6 +462,10 @@ RES.GAME = (function () {
       E.hurtFlash ? null : null;
     }
     if (hits) { E.screenFlash(255, 220, 160, .05, .12); }
+    if (hits && heavy && G.skills.b_reaver) {
+      p.stamina = Math.min(p.maxStamina, p.stamina + 5);
+      E.floatText(p.x, p.y - 84, '+5 stamina', '#d9c483', 'small');
+    }
     if (heavy) G.hitstop = Math.max(G.hitstop, .1);
   }
 
@@ -488,7 +501,7 @@ RES.GAME = (function () {
     // loot
     const drops = ['herb', 'tallow', 'flint', 'thread', 'hide', 'brass', 'reed', 'hushwool'];
     if (Math.random() < .7) giveItem(drops[(Math.random() * drops.length) | 0], 1);
-    if (Math.random() < .5) G.player.gold += 2 + Math.floor(Math.random() * 5);
+    if (Math.random() < .5) G.player.gold += Math.round((2 + Math.floor(Math.random() * 5)) * (G.skills.h_scavenge ? 1.5 : 1));
     if (en.elite) { giveItem('glass', 1); addXp(80); }
     if (G.net.role === 'host' && G.net.connected) coSendEvent({ kind: 'death', x: en.x, y: en.y, xp: d.xp || 20 });
     if (RES.UI) RES.UI.refreshHUD();
@@ -503,7 +516,7 @@ RES.GAME = (function () {
     if (p.dodging > 0) return;
     if (p.guarding && p.parryT > 0) {
       // perfect parry
-      p.parryT = 0; p.guarding = false; p.riposteT = 2.2;
+      p.parryT = 0; p.guarding = false; p.riposteT = G.skills.b_duelist ? 3.2 : 2.2;
       p.stamina = Math.min(p.maxStamina, p.stamina + 20);
       const en = opts.source;
       if (en) { en.staggerT = en.boss ? 1.2 : 2.2; en.state = 'stagger'; en.atk = null; en.poise = en.maxPoise; }
@@ -528,6 +541,7 @@ RES.GAME = (function () {
         amount *= G.skills.b_guard ? .18 : .28;
         E.spark(p.x + Math.cos(opts.angle || 0) * 20, p.y - 42, '#ffd9a0', 8, 140);
       }
+      if (p.guarding && G.skills.b_steadfast) amount *= .9;
       if (amount <= 0) { if (RES.UI) RES.UI.refreshHUD(); return; }
       if (p.stamina <= 0) {
         if (p.callingId === 'quarry' && !p.loadBearingUsed) {
@@ -589,6 +603,19 @@ RES.GAME = (function () {
     root: { name: 'Root Note', cost: 26, cd: 8, skill: 's_root', desc: 'A ward for 12 seconds.' },
     name: { name: 'Read the Name', cost: 18, cd: 6, skill: 's_name', desc: 'Rend one enemy and stop it.' },
   };
+  function songPower() {
+    const p = G.player;
+    return (G.equip.charm === 'fork_charm' ? 1.25 : 1) * (G.skills.s_bright ? 1.2 : 1) * (1 + ((p ? p.level : 1) - 1) * .04);
+  }
+  function songHealing() {
+    const p = G.player;
+    return (34 + ((p ? p.level : 1) * 2) + (G.skills.s_breath ? 10 : 0)) * (G.skills.s_hum ? 1.1 : 1);
+  }
+  function wardCompanion(amount) {
+    if (!G.companion || G.companion.hp <= 0) return;
+    G.companion.shield = Math.min(40, (G.companion.shield || 0) + amount);
+    E.floatText(G.companion.x, G.companion.y - 80, '+' + amount + ' companion ward', '#8ee6d2', 'heal');
+  }
   function songUnlocked(id) { return !SONGS[id].skill || !!G.skills[SONGS[id].skill]; }
   function castSong(id) {
     const p = G.player;
@@ -596,7 +623,7 @@ RES.GAME = (function () {
     const s = SONGS[id];
     if (!songUnlocked(id)) { toast('You have not learned that song.', 'bad'); return; }
     if ((p.cooldowns[id] || 0) > 0) { toast('The note is still sounding.', 'bad'); return; }
-    const cost = Math.round(s.cost * (G.skills.s_breath ? .8 : 1) * (G.equip.charm === 'fork_charm' ? .9 : 1) * (p.callingId === 'cantor' ? .8 : 1));
+    const cost = Math.round(s.cost * (G.skills.s_breath ? .8 : 1) * (G.skills.s_hum ? .9 : 1) * (G.equip.charm === 'fork_charm' ? .9 : 1) * (p.callingId === 'cantor' ? .8 : 1));
     if (p.voice < cost) { toast('Your voice is spent.', 'bad'); return; }
     const quiet = G.enemies.find(e => e.type === 'quiet' && !e.dead && dist(e, p) < 170);
     if (quiet) { toast('The Quiet has taken your voice. Fight it with iron.', 'bad'); return; }
@@ -606,16 +633,18 @@ RES.GAME = (function () {
     E.shockwave(p.x, p.y, 10, 60, id === 'fifth' ? '#ffd9a0' : '#8ee6d2', .5, 2);
     for (let i = 0; i < 12; i++) E.noteFx(p.x + rand(-16, 16), p.y - rand(20, 70), id === 'fifth' ? '#ffd9a0' : '#8ee6d2');
     if (G.skills.s_grace) { p.shield = (p.shield || 0) + 40; E.floatText(p.x, p.y - 80, '+40 ward', '#8ee6d2', 'heal'); }
+    if (G.skills.s_narrow) p.narrowT = 6;
     if (RES.UI) RES.UI.closeSongs();
   }
 
   function resolveSong(id) {
     const p = G.player;
-    const healing = 34 + (p.level * 2) + (G.skills.s_breath ? 10 : 0);
-    const power = (G.equip.charm === 'fork_charm' ? 1.25 : 1) * (1 + (p.level - 1) * .04);
+    const healing = songHealing();
+    const power = songPower();
+    let echoTarget = null;
     if (id === 'tending') {
       g.heal(Math.round(healing * power));
-      if (G.companion && G.skills.s_unison) { G.companion.hp = Math.min(G.companion.maxHp, G.companion.hp + healing); }
+      if (G.companion && G.skills.s_unison) { G.companion.hp = Math.min(G.companion.maxHp, G.companion.hp + Math.round(healing * power)); }
       sfx('heal');
       E.shockwave(p.x, p.y, 10, 160, '#8ee6d2', .8, 2);
       for (let i = 0; i < 26; i++) E.addParticle({ x: p.x + rand(-40, 40), y: p.y - rand(0, 50), vx: 0, vy: -rand(20, 60), life: 1.2, max: 1.2, size: rand(1.5, 3), col: '#b6e59a', type: 'dot', glow: true });
@@ -633,18 +662,64 @@ RES.GAME = (function () {
       E.shake(.22, .3); sfx('song', 'fifth');
       if (!hit) toast('The fifth falls on nothing.', 'voice');
     } else if (id === 'root') {
-      p.ward = 12; E.shockwave(p.x, p.y, 10, 170, '#8ee6d2', 1, 3);
+      p.ward = G.skills.s_bright ? 15 : 12; E.shockwave(p.x, p.y, 10, 170, '#8ee6d2', 1, 3);
       for (let i = 0; i < 18; i++) E.addParticle({ x: p.x + rand(-34, 34), y: p.y - rand(0, 40), vx: 0, vy: -rand(10, 40), life: 1.4, max: 1.4, size: rand(1.5, 3), col: '#8ee6d2', type: 'dot', glow: true });
     } else if (id === 'name') {
       const t = G.lockTarget && !G.lockTarget.dead ? G.lockTarget : G.enemies.filter(e => !e.dead).sort((a, b) => dist(a, p) - dist(b, p))[0];
       if (t && dist(t, p) < 280) {
         const dmg = Math.round(46 * power);
         damageEnemy(t, dmg, { crit: true });
+        echoTarget = t;
         t.staggerT = 3.4; t.state = 'stagger'; t.atk = null;
         E.shockwave(t.x, t.y, 8, 100, '#c0a6ff', .8, 3);
         E.floatText(t.x, t.y - 90, 'NAMED', '#c0a6ff', 'crit');
       } else toast('There is no name within hearing.', 'bad');
     }
+    if (G.companion && G.skills.s_unison && id !== 'tending') wardCompanion(20);
+    if (G.skills.s_hold) {
+      p.shield = (p.shield || 0) + 12;
+      wardCompanion(12);
+      E.floatText(p.x, p.y - 88, '+12 ward', '#8ee6d2', 'heal');
+    }
+    if (G.skills.s_chord) { p.echoT = .8; p.echoSong = id; p.echoTarget = echoTarget; }
+  }
+
+  // A Resonant Chord repeats the song once at half strength. The field timer
+  // keeps the echo on the game clock, so a save, zone change or battle entry
+  // cannot leave a stale effect behind.
+  function resolveSongEcho(id, target) {
+    const p = G.player;
+    if (!p || p.dead || !id) return;
+    const power = songPower();
+    const healing = songHealing();
+    const echo = G.skills.s_choir ? .75 : .5;
+    if (id === 'tending') {
+      const amount = Math.max(1, Math.round(healing * power * echo));
+      g.heal(amount);
+      if (G.companion && G.skills.s_unison) { G.companion.hp = Math.min(G.companion.maxHp, G.companion.hp + amount); }
+      E.floatText(p.x, p.y - 84, 'ECHO +' + amount, '#8ee6d2', 'heal');
+    } else if (id === 'fifth') {
+      let hit = 0;
+      for (const en of G.enemies) {
+        if (en.dead || dist(en, p) >= 190) continue;
+        en.staggerT = Math.min(4.2, (en.staggerT || 0) + 1.3);
+        en.state = 'stagger'; en.atk = null;
+        E.floatText(en.x, en.y - (en.height || 60), 'ECHO', '#ffd9a0', 'small');
+        hit++;
+      }
+      if (hit) E.shockwave(p.x, p.y, 14, 160, '#ffd9a0', .6, 3);
+    } else if (id === 'root') {
+      p.ward = Math.min(24, (p.ward || 0) + Math.round(12 * echo));
+      E.shockwave(p.x, p.y, 10, 150, '#8ee6d2', .7, 2);
+      E.floatText(p.x, p.y - 84, 'ECHO WARD', '#8ee6d2', 'heal');
+    } else if (id === 'name') {
+      if (target && !target.dead && dist(target, p) < 280) {
+        damageEnemy(target, Math.max(1, Math.round(46 * power * echo)), { crit: false });
+        target.staggerT = Math.max(target.staggerT || 0, 1.7);
+        E.floatText(target.x, target.y - 84, 'ECHO', '#c0a6ff', 'crit');
+      }
+    }
+    if (G.companion && G.skills.s_unison && id !== 'tending') wardCompanion(10);
   }
 
   // ---------------------------------------------------------------- enemies
@@ -678,9 +753,10 @@ RES.GAME = (function () {
     const p = G.player; if (!p || p.dead) return;
     const dd = dist(en, p);
     const d = C.ENEMIES[en.type] || C.ENEMIES.hound;
+    const hush = G.skills.s_narrow && (p.narrowT || 0) > 0 ? .55 : 1;
     if (en.state === 'idle') {
       en.speed = 0;
-      if (dd < (d.aggro || 240) * 1.4) { en.state = 'chase'; sfx('tell'); }
+      if (dd < (d.aggro || 240) * 1.4 * hush) { en.state = 'chase'; sfx('tell'); }
       else {
         en.wanderT = (en.wanderT || 0) - dt;
         if (en.wanderT <= 0) { en.dir = [rand(-1, 1), rand(-1, 1)]; en.wanderT = rand(1.6, 4); }
@@ -1044,6 +1120,10 @@ RES.GAME = (function () {
     p.hp = p.maxHp; p.voice = p.maxVoice; p.stamina = p.maxStamina;
     p.usedUnbroken = 0;
     if (G.skills.h_watch) { p.inv.tonic = (p.inv.tonic || 0) + 1; }
+    if (G.skills.h_longroad) {
+      p.inv.tonic = (p.inv.tonic || 0) + 1;
+      if (G.companion && G.companion.hp > 0) G.companion.hp = Math.min(G.companion.maxHp, G.companion.hp + Math.round(G.companion.maxHp * .2));
+    }
     G.lastLamp = { zone: G.zoneKey, x: t.x, y: t.y + 26 };
     G.flags.tomas_called_off = 0;
     G.houndWatch = null;
@@ -1071,7 +1151,7 @@ RES.GAME = (function () {
   function takePickup(t) {
     if (t.taken) return;
     t.taken = true;
-    const id = t.data.item, n = (t.data.n || 1) * (G.skills.h_forager ? 2 : 1);
+    const id = t.data.item, n = (t.data.n || 1) * (G.skills.h_forager ? 2 : 1) + (G.skills.h_scavenge ? 1 : 0);
     const key = G.zoneKey + ':' + t.data.pos.join(',');
     G.world.taken[key] = G.world.day + (t.data.respawn || 3);
     giveItem(id, n);
@@ -1289,7 +1369,7 @@ RES.GAME = (function () {
     let n = 0;
     if (p.dodging > 0) n += 5.4;
     else if (p.speed > 30) n += p.speed > 240 ? 4.4 : 3.1;
-    if (p.action) n += 5.4;
+    if (p.action) n += G.skills.s_narrow && (p.narrowT || 0) > 0 ? 1.2 : 5.4;
     if (p.hurtT > 0) n += 2.6;
     for (const en of G.enemies || []) {
       if (en.dead) continue;
@@ -1536,11 +1616,12 @@ RES.GAME = (function () {
   function learnSkill(id) {
     const s = C.SKILLS[id];
     if (!s || G.skills[id]) return false;
-    if (G.player.points <= 0) { toast('No skill points. Level up, or find a teacher.', 'bad'); return false; }
-    for (const req of s.req) if (!G.skills[req]) { toast('That path is not open yet.', 'bad'); return false; }
-    const branchTaken = Object.keys(C.SKILLS).filter(k => C.SKILLS[k].branch === s.branch && G.skills[k]);
-    if (branchTaken.length && s.tier > Math.max(...branchTaken.map(k => C.SKILLS[k].tier)) + 1 && !s.req.every(r => G.skills[r])) { toast('Take the path in order.', 'bad'); return false; }
-    G.skills[id] = 1; G.player.points--;
+    if (!skillReqMet(id)) { toast('That path is not open yet.', 'bad'); return false; }
+    const closed = skillClosedBy(id);
+    if (closed) { toast('That choice is closed by ' + C.SKILLS[closed].name + '.', 'bad'); return false; }
+    const cost = C.skillCost(id);
+    if (G.player.points < cost) { toast('Need ' + cost + ' skill point' + (cost === 1 ? '' : 's') + '. Level up, or find a teacher.', 'bad'); return false; }
+    G.skills[id] = 1; G.player.points -= cost;
     toast('Learned: ' + s.name, 'gold'); sfx('banner');
     E.screenFlash(255, 220, 160, .15, .5);
     if (id === 's_breath') { G.player.maxVoice += 30; G.player.voice += 30; }
@@ -1563,8 +1644,13 @@ RES.GAME = (function () {
   function useItem(id) {
     const it = item(id);
     if (!it || !hasItem(id)) return;
-    if (it.heal) { G.player.hp = Math.min(G.player.maxHp, G.player.hp + it.heal); E.floatText(G.player.x, G.player.y - 80, '+' + it.heal, '#b6e59a', 'heal'); takeItem(id, 1); sfx('heal'); }
-    else if (it.voice) { G.player.voice = Math.min(G.player.maxVoice, G.player.voice + it.voice); E.floatText(G.player.x, G.player.y - 80, '+' + it.voice + ' voice', '#8ee6d2', 'heal'); takeItem(id, 1); sfx('heal'); }
+    if (it.heal) {
+      const heal = it.heal + (G.skills.h_trail ? 15 : 0);
+      G.player.hp = Math.min(G.player.maxHp, G.player.hp + heal); E.floatText(G.player.x, G.player.y - 80, '+' + heal, '#b6e59a', 'heal'); takeItem(id, 1); sfx('heal');
+    } else if (it.voice) {
+      const voice = it.voice + (G.skills.h_trail ? 10 : 0);
+      G.player.voice = Math.min(G.player.maxVoice, G.player.voice + voice); E.floatText(G.player.x, G.player.y - 80, '+' + voice + ' voice', '#8ee6d2', 'heal'); takeItem(id, 1); sfx('heal');
+    }
     else if (id === 'lure') {
       G.lure = { x: G.player.x, y: G.player.y, t: 14 };
       takeItem(id, 1); toast('The reed lies where it lands and begins to sing.', 'voice');
@@ -1633,6 +1719,15 @@ RES.GAME = (function () {
     p.parryT = Math.max(0, p.parryT - dt);
     p.riposteT = Math.max(0, p.riposteT - dt);
     p.ward = Math.max(0, p.ward - dt);
+    if ((p.narrowT || 0) > 0) p.narrowT = Math.max(0, p.narrowT - dt);
+    if ((p.echoT || 0) > 0) {
+      p.echoT = Math.max(0, p.echoT - dt);
+      if (p.echoT === 0) {
+        const echoSong = p.echoSong, echoTarget = p.echoTarget;
+        p.echoSong = null; p.echoTarget = null;
+        resolveSongEcho(echoSong, echoTarget);
+      }
+    }
     p.comboT = Math.max(0, p.comboT - dt); if (p.comboT <= 0) p.combo = 0;
     for (const k in p.cooldowns) p.cooldowns[k] = Math.max(0, p.cooldowns[k] - dt);
     // stamina
@@ -1672,7 +1767,7 @@ RES.GAME = (function () {
     let my = (inp.down ? 1 : 0) - (inp.up ? 1 : 0);
     const len = Math.hypot(mx, my);
     const moving = len > 0;
-    let sp = 172 * (C.CALLINGS[p.callingId] ? C.CALLINGS[p.callingId].speed : 1) * (G.skills.h_step ? 1.15 : 1);
+    let sp = 172 * (C.CALLINGS[p.callingId] ? C.CALLINGS[p.callingId].speed : 1) * (G.skills.h_step ? 1.15 : 1) * (G.skills.h_fleet ? 1.1 : 1);
     if (p.guarding) sp *= .45;
     if (p.action) sp *= p.action === 'cast' ? .18 : .28;
     const water = W.waterAt(G.zone, p.x, p.y);
@@ -1711,7 +1806,7 @@ RES.GAME = (function () {
     const wasGuarding = p.guarding;
     p.guarding = !!inp.guard && p.stamina > 0 && !p.action;
     if (p.guarding && !wasGuarding) { p.guardHeavyUsed = 0; p.loadBearingUsed = 0; }
-    if (p.guarding) { p.stamina -= (G.skills.b_guard ? 3.9 : 6) * dt; p.staminaDelay = .4; }
+    if (p.guarding) { p.stamina -= (G.skills.b_guard ? 3.9 : 6) * (G.skills.b_steadfast ? .8 : 1) * dt; p.staminaDelay = .4; }
     // footsteps
     if (p.speed > 20) {
       p.stepT = (p.stepT || 0) + dt;
@@ -1726,6 +1821,8 @@ RES.GAME = (function () {
     const p = G.player;
     if (!p || p.dead || p.action || p.dodging > 0) return;
     let cost = G.skills.h_nine ? 16 : 23;
+    if (G.skills.b_duelist) cost *= .8;
+    if (G.skills.h_fleet) cost *= .85;
     if (p.callingId === 'corsair') cost *= .75;
     if (p.stamina < cost) { toast('Not enough breath to roll.', 'bad'); return; }
     p.stamina -= cost; p.staminaDelay = .7;
@@ -1835,7 +1932,7 @@ RES.GAME = (function () {
       hp: Math.max(0, p.hp), maxHp: p.maxHp, voice: p.voice, maxVoice: p.maxVoice,
       atk: Math.round(weaponDef().dmg * 1.35 + p.level * 2.4),
       def: (armorDef().def || 0) + offhandDef(), spd: Math.round(86 + (call.speed || 1) * 24),
-      alive: p.hp > 0, guard: 0, ward: 0, hurtT: 0,
+      alive: p.hp > 0, guard: 0, ward: 0, shield: 0, narrow: 0, hurtT: 0,
       songs: Object.keys(SONGS).filter(songUnlocked), ability: ab[0], abilityName: ab[1],
       calling: p.callingId, abilityCd: 0, lightHits: 0, pistolLoaded: p.callingId === 'corsair' ? 1 : 0,
       pos: { x: p.x + BATTLE_LAYOUT.party[0][0], y: p.y + BATTLE_LAYOUT.party[0][1], bx: p.x + BATTLE_LAYOUT.party[0][0], by: p.y + BATTLE_LAYOUT.party[0][1] },
@@ -1858,7 +1955,7 @@ RES.GAME = (function () {
         side: 'party', id: 'p_comp', role: 'companion', name: c.name, look: c.look, weapon: c.weapon,
         level: p.level, hp: c.hp, maxHp: c.maxHp, voice: c.voice || 40, maxVoice: c.maxVoice || 40,
         atk: Math.round((c.id === 'kaelen' ? 24 : 13) + p.level * 2.2), def: c.id === 'kaelen' ? 10 : 5,
-        spd: Math.round(c.id === 'kaelen' ? 104 : 96), alive: c.hp > 0, guard: 0, ward: 0, hurtT: 0,
+        spd: Math.round(c.id === 'kaelen' ? 104 : 96), alive: c.hp > 0, guard: 0, ward: 0, shield: c.shield || 0, hurtT: 0,
         songs: [], ability: c.id === 'lyra' ? 'tending_chorus' : 'dissonant_slash', abilityName: c.id === 'lyra' ? 'Tending Chorus' : 'Dissonant Blade',
         pos: { x: p.x + pl[0], y: p.y + pl[1], bx: p.x + pl[0], by: p.y + pl[1] }, height: 96, seed: 3,
       });
@@ -1869,7 +1966,7 @@ RES.GAME = (function () {
       party.push({
         side: 'party', id: 'p_lyra', role: 'ally', isLyra: true, name: 'Lyra Ashgrove', look: lyra.look, weapon: 'knife',
         level: p.level, hp: 130, maxHp: 130, voice: 90, maxVoice: 90,
-        atk: Math.round(15 + p.level * 2), def: 6, spd: 102, alive: true, guard: 0, ward: 0, hurtT: 0,
+        atk: Math.round(15 + p.level * 2), def: 6, spd: 102, alive: true, guard: 0, ward: 0, shield: 0, hurtT: 0,
         songs: [], ability: 'tending_chorus', abilityName: 'Coda',
         pos: { x: p.x + pl[0], y: p.y + pl[1], bx: p.x + pl[0], by: p.y + pl[1] }, height: 96, seed: 4,
       });
@@ -1896,6 +1993,8 @@ RES.GAME = (function () {
         });
       }
     }
+    // Calling auras reach the whole line, not just the traveller.
+    if (p.callingId === 'corsair') party.forEach(c => { c.spd += 8; });
     const foes = group.map((en, i) => {
       const d = C.ENEMIES[en.type] || C.ENEMIES.hound;
       const lay = BATTLE_LAYOUT.enemy[i % BATTLE_LAYOUT.enemy.length];
@@ -1927,6 +2026,7 @@ RES.GAME = (function () {
     };
     G.mode = 'battle'; G.lockTarget = null; G.encounterCd = 2;
     p.action = ''; p.guarding = false; p.speed = 0;
+    p.echoT = 0; p.echoSong = null; p.echoTarget = null; p.narrowT = 0;
     if (G.companion) { G.companion.action = ''; G.companion.speed = 0; }
     rollBattleQueue(G.battle);
     E.audio.init();
@@ -1995,6 +2095,7 @@ RES.GAME = (function () {
     while (guard++ < 12) {
       if (b.turn >= b.queue.length) {
         b.round++;
+        b.party.forEach(c => { if (c.narrow > 0) c.narrow--; });
         if (tickBurns(b)) return;
         b.queue = b.queue.filter(c => c.alive);
         if (!b.queue.length) rollBattleQueue(b);
@@ -2053,7 +2154,12 @@ RES.GAME = (function () {
 
   function enemyActionFor(c, b, preview) {
     const alive = b.party.filter(p => p.alive);
-    const target = preview ? (alive.find(p => p.isPlayer) || alive[0] || b.party[0]) : (alive[(Math.random() * alive.length) | 0] || b.party[0]);
+    // Voice of the Narrow: while the singer is hushed, enemies look for any
+    // other target first. If the singer stands alone, the line has nowhere
+    // else to look.
+    const clearTargets = alive.filter(p => !(p.narrow > 0));
+    const pool = clearTargets.length ? clearTargets : alive;
+    const target = preview ? (pool.find(p => p.isPlayer) || pool[0] || b.party[0]) : (pool[(Math.random() * pool.length) | 0] || b.party[0]);
     const act = { kind: 'enemy', target, aoe: false, mult: 1, drain: 0, label: 'strikes', foretell: 'gathering itself' };
     if (c.boss && !preview) {
       const kind = b.bossKind;
@@ -2157,7 +2263,7 @@ RES.GAME = (function () {
     const b = G.battle; if (!b || b.phase !== 'command' || !b.active || b.active.isGuest) return;
     const a = b.active, s = SONGS[id];
     if (!s || !a.songs.includes(id)) return;
-    const cost = Math.round(s.cost * (G.skills.s_breath ? .8 : 1) * (G.equip.charm === 'fork_charm' ? .9 : 1) * (a.calling === 'cantor' ? .8 : 1));
+    const cost = Math.round(s.cost * (G.skills.s_breath ? .8 : 1) * (G.skills.s_hum ? .9 : 1) * (G.equip.charm === 'fork_charm' ? .9 : 1) * (a.calling === 'cantor' ? .8 : 1));
     if (a.voice < cost) { b.notice = 'Not enough voice.'; if (RES.UI) RES.UI.battleRefresh(); return; }
     a.voice -= cost;
     if (id === 'name') { b.pending = { kind: 'song', id }; b.notice = 'Choose a name to read.'; if (RES.UI) RES.UI.battleTargeting(); return; }
@@ -2196,13 +2302,46 @@ RES.GAME = (function () {
     if (RES.UI) { RES.UI.battleCommand(b.active); RES.UI.battleRefresh(); }
   }
 
+  function battleSongEcho(b, a, act, power) {
+    if (!a || !a.isPlayer || !G.skills.s_chord) return;
+    const id = act.id;
+    const echo = G.skills.s_choir ? .75 : .5;
+    if (id === 'tending') {
+      const amount = Math.max(1, Math.round(32 * power * echo));
+      b.party.filter(c => c.alive).forEach(c => battleHeal(c, amount, '#b6e59a'));
+      b.log.push('The Resonant Chord echoes the tending note at ' + Math.round(echo * 100) + '% strength.');
+    } else if (id === 'fifth') {
+      const amount = Math.max(1, Math.round(21 * power * echo));
+      b.foes.filter(c => c.alive).forEach(t => battleDamage(t, amount, false));
+      b.log.push('The Resonant Chord echoes the fifth at ' + Math.round(echo * 100) + '% strength.');
+    } else if (id === 'root') {
+      const extra = G.skills.s_choir ? 2 : 1;
+      b.party.filter(c => c.alive).forEach(c => { c.ward = Math.min(5, (c.ward || 0) + extra); });
+      b.log.push('The Resonant Chord echoes the Root; the ward holds ' + extra + ' turn' + (extra === 1 ? '' : 's') + ' longer.');
+    } else if (id === 'name') {
+      const t = act.target;
+      if (t && t.alive) battleDamage(t, Math.max(1, Math.round(52 * power * echo)), false);
+      b.log.push('The Resonant Chord echoes the name at ' + Math.round(echo * 100) + '% strength.');
+    }
+    E.shockwave(a.pos.x, a.pos.y, 12, 160, '#8ee6d2', .7, 2);
+  }
+
+  function battleUnison(b, a) {
+    if (!a || !a.isPlayer || !G.skills.s_unison) return;
+    const co = b.party.find(c => c.alive && (c.role === 'companion' || c.isLyra));
+    if (!co) return;
+    co.shield = Math.min(40, (co.shield || 0) + 20);
+    b.log.push('Unison carries the song to ' + co.name + ' — a 20-point ward.');
+    E.floatText(co.pos.x, co.pos.y - 82, '+20 ward', '#8ee6d2', 'heal');
+  }
+
   function resolveBattleAction(b) {
     const anim = b.anim; if (!anim) return;
     const a = anim.actor, act = anim.action;
     const p = G.player;
     if (act.kind === 'attack') {
       const t = act.target; if (!t || !t.alive) return;
-      const crit = Math.random() < .1;
+      const crit = Math.random() < .1 + (a.side === 'party' && G.callingId === 'archivist' ? .08 : 0);
       let dmg = (a.atk * rand(.9, 1.1) - t.def * .5) * (crit ? 1.65 : 1);
       if (G.skills.b_edge && a.isPlayer) dmg *= 1.12;
       if (G.skills.b_execute && t.hp / t.maxHp < .35) dmg *= 1.3;
@@ -2213,7 +2352,7 @@ RES.GAME = (function () {
         b.log.push('Quick Hands — the loaded shot breaks against ' + t.name + '.');
         E.spark(t.pos.x, t.pos.y - 52, '#8ee6d2', 12, 200);
       }
-      if (a.isPlayer && a.calling === 'blade') {
+      if (a.isPlayer && a.calling === 'blade' && !G.skills.b_tideless) {
         a.lightHits = (a.lightHits || 0) + 1;
         if (a.lightHits % 3 === 0) {
           battleDamage(t, 4, false);
@@ -2226,7 +2365,8 @@ RES.GAME = (function () {
       E.slash(t.pos.x, t.pos.y - 40, ang, 54, 1.2, '#ffd2a0', .2, 6);
       E.spark(t.pos.x, t.pos.y - 50, '#fff0cc', crit ? 16 : 10, 240);
       E.shockwave(t.pos.x, t.pos.y - 6, 8, crit ? 96 : 72, '#ffd9a0', .35, 3);
-      if (t.side === 'enemy' && G.skills.b_glass && a.isPlayer) { t.hp -= 4; E.floatText(t.pos.x, t.pos.y - 88, '4', '#8ee6d2', 'small'); }
+      if (t.side === 'enemy' && a.isPlayer && G.skills.b_tideless) { t.hp -= 6; E.floatText(t.pos.x, t.pos.y - 88, '6', '#8ee6d2', 'small'); }
+      else if (t.side === 'enemy' && a.isPlayer && G.skills.b_glass) { t.hp -= 4; E.floatText(t.pos.x, t.pos.y - 88, '4', '#8ee6d2', 'small'); }
       E.screenFlash(255, 220, 160, .04, .12);
       E.shake(crit ? .34 : .2, .24); sfx('hit', !!crit);
     } else if (act.kind === 'ability') {
@@ -2257,9 +2397,18 @@ RES.GAME = (function () {
       }
     } else if (act.kind === 'song') {
       const s = SONGS[act.id]; if (!s) return;
-      const power = (a.isGuest ? 1 : (G.equip.charm === 'fork_charm' ? 1.25 : 1)) * (1 + ((a.level || p.level) - 1) * .035);
+      const power = (a.isGuest ? 1 : (G.equip.charm === 'fork_charm' ? 1.25 : 1)) * (a.isPlayer && G.skills.s_bright ? 1.2 : 1) * (1 + ((a.level || p.level) - 1) * .035);
+      if (a.isPlayer && G.skills.s_grace) {
+        a.shield = (a.shield || 0) + 40;
+        b.log.push("Cantor's Grace closes a 40-point shield around " + a.name + '.');
+        E.floatText(a.pos.x, a.pos.y - 84, '+40 ward', '#8ee6d2', 'heal');
+      }
+      if (a.isPlayer && G.skills.s_narrow) {
+        a.narrow = 3;
+        b.log.push('The Narrow takes the song; the line looks elsewhere.');
+      }
       if (act.id === 'tending') {
-        b.party.filter(c => c.alive).forEach(c => battleHeal(c, Math.round(32 * power), '#b6e59a'));
+        b.party.filter(c => c.alive).forEach(c => battleHeal(c, Math.round(32 * power * (a.isPlayer && G.skills.s_hum ? 1.1 : 1)), '#b6e59a'));
         E.shockwave(a.pos.x, a.pos.y, 10, 200, '#8ee6d2', .9, 3);
         for (let i = 0; i < 20; i++) E.addParticle({ x: a.pos.x + rand(-30, 30), y: a.pos.y - rand(0, 50), vx: 0, vy: -rand(20, 60), life: 1.2, max: 1.2, size: rand(1.5, 3), col: '#b6e59a', type: 'dot', glow: true });
         sfx('heal');
@@ -2273,7 +2422,7 @@ RES.GAME = (function () {
           b.log.unshift('The fifth cracks the vent. The steam thins; the golems are exposed.');
         }
       } else if (act.id === 'root') {
-        b.party.filter(c => c.alive).forEach(c => { c.ward = 3; c.guard = 1; });
+        b.party.filter(c => c.alive).forEach(c => { c.ward = a.isPlayer && G.skills.s_bright ? 4 : 3; c.guard = 1; });
         E.shockwave(a.pos.x, a.pos.y, 10, 200, '#8ee6d2', 1, 3); sfx('song', 'root');
         b.log.push('The Root Note closes over the party.');
         const aegis = b.foes.find(f => f.boss);
@@ -2289,16 +2438,23 @@ RES.GAME = (function () {
         E.shockwave(t.pos.x, t.pos.y, 8, 110, '#c0a6ff', .8, 3); sfx('song', 'name');
         b.log.push(t.name + ' hears its own name and stops.');
       }
+      if (a.isPlayer && G.skills.s_hold) {
+        b.party.filter(c => c.alive).forEach(c => { c.shield = Math.min(60, (c.shield || 0) + 12); });
+        b.log.push('Held Breath closes a 12-point ward over the whole line.');
+      }
+      battleSongEcho(b, a, act, power);
+      battleUnison(b, a);
     } else if (act.kind === 'item') {
       const t = act.target || a; const it = item(act.id);
       takeItem(act.id, 1);
-      if (it.heal) { battleHeal(t, it.heal, '#b6e59a'); if (!t.alive && t.hp > 0) { t.alive = true; b.log.push(t.name + ' comes back to their feet.'); } }
-      if (it.voice) battleVoice(t, it.voice);
+      if (it.heal) { battleHeal(t, it.heal + (a.isPlayer && G.skills.h_trail ? 15 : 0), '#b6e59a'); if (!t.alive && t.hp > 0) { t.alive = true; b.log.push(t.name + ' comes back to their feet.'); } }
+      if (it.voice) battleVoice(t, it.voice + (a.isPlayer && G.skills.h_trail ? 10 : 0));
       sfx('heal');
     } else if (act.kind === 'guard') {
       const iron = a.isPlayer && G.skills.b_guard;
       const load = a.calling === 'quarry';
-      a.guard = iron || load ? 2 : 1; battleVoice(a, 9);
+      const steadfast = a.isPlayer && G.skills.b_steadfast;
+      a.guard = (iron || load ? 2 : 1) + (steadfast ? 1 : 0); battleVoice(a, 9);
       if (a.calling === 'corsair' && !a.pistolLoaded) {
         a.pistolLoaded = 1;
         b.log.push('Quick Hands reloads the pistol behind the guard.');
@@ -2319,6 +2475,7 @@ RES.GAME = (function () {
       for (const t of targets) {
         let dmg = a.atk * (act.mult || 1) * rand(.9, 1.1) - t.def * .55;
         if (t.calling === 'penitent' && (a.type === 'quiet' || a.type === 'swarm')) dmg *= .8;
+        if (t.side === 'party' && G.callingId === 'penitent' && (a.type === 'quiet' || a.type === 'swarm')) dmg *= .9;
         if (t.ward > 0) dmg *= .75;
         battleDamage(t, dmg, false);
         if (act.drain) battleVoice(t, -act.drain);
@@ -2336,7 +2493,21 @@ RES.GAME = (function () {
   function battleDamage(target, amount, crit) {
     if (!target || !target.alive) return;
     let dmg = Math.max(1, Math.round(amount * (target.guard ? .42 : 1) * (target.ward ? .8 : 1) * (target.bossShield ? .55 : 1)));
-    target.hp = Math.max(0, target.hp - dmg); target.hurtT = .4; target.guard = Math.max(0, (target.guard || 0) - 1);
+    // Calling auras: the Glass-Hand screens the companion; the Quarry-Hand
+    // underpins the whole line. A guest does not bring their own aura into
+    // the host's battle.
+    if (target.side === 'party') {
+      if (G.callingId === 'quarry') dmg = Math.max(1, Math.round(dmg * .92));
+      else if (G.callingId === 'blade' && target.role === 'companion') dmg = Math.max(1, Math.round(dmg * .88));
+    }
+    if ((target.shield || 0) > 0) {
+      const soaked = Math.min(target.shield, dmg);
+      target.shield -= soaked; dmg -= soaked;
+      if (soaked > 0) E.floatText(target.pos.x, target.pos.y - 80, 'warded ' + soaked, '#8ee6d2', 'small');
+    }
+    target.hurtT = .4; target.guard = Math.max(0, (target.guard || 0) - 1);
+    if (dmg <= 0) { battleSync(); return; }
+    target.hp = Math.max(0, target.hp - dmg);
     E.floatText(target.pos.x + rand(-6, 6), target.pos.y - 66, dmg, crit ? '#fff3cf' : '#ffe9c0', crit ? 'crit' : '');
     if (target.hp <= 0) {
       target.alive = false; target.deadT = 0;
@@ -2354,6 +2525,7 @@ RES.GAME = (function () {
 
   function battleHeal(target, amount, col) {
     if (!target) return;
+    if (G.callingId === 'cantor') amount *= 1.15;
     const before = target.hp;
     target.hp = Math.min(target.maxHp, target.hp + Math.round(amount));
     if (target.hp > 0) target.alive = true;
@@ -2399,6 +2571,7 @@ RES.GAME = (function () {
       if (f.worldRef) { f.worldRef.dead = true; f.worldRef.fade = 1; f.worldRef.state = 'dead'; }
     }
     for (const id in loot) { G.inv[id] = (G.inv[id] || 0) + loot[id]; }
+    if (G.skills.h_scavenge) gold = Math.round(gold * 1.5);
     G.player.gold += gold;
     addXp(xp);
     // no one stays dead after a victory
@@ -2930,7 +3103,7 @@ RES.GAME = (function () {
     G.name = data.name || 'Wren'; G.callingId = data.calling || 'blade';
     G.look = data.look || {};
     G.player = makePlayer(G.name, G.callingId, G.look, G.look.cloak);
-    G.player.level = data.level || 1; G.player.xp = data.xp || 0; G.player.points = data.points || 0;
+    G.player.level = clamp(data.level || 1, 1, LEVEL_CAP); G.player.xp = data.xp || 0; G.player.points = data.points || 0;
     G.player.gold = data.gold || 0; G.player.maxHp = C.CALLINGS[G.callingId].hp + (G.player.level - 1) * 7;
     G.player.maxVoice = C.CALLINGS[G.callingId].voice + (G.player.level - 1) * 4;
     G.player.maxStamina = C.CALLINGS[G.callingId].stamina + (G.player.level - 1) * 4;
@@ -3078,7 +3251,7 @@ RES.GAME = (function () {
     restAt, useGate, wake, damagePlayer, damageEnemy, killEnemy, addXp, giveItem, takeItem, hasItem,
     craft, learnSkill, equipItem, useItem, resolveSap, endGame,
     drawActors, pickupDraws, codexList, journalRecap, update, setQuestIconCache(icons) { Object.assign(E_icons, icons || {}); },
-    startBattle, battleCommand, battleSong, battleItem, battleTarget, battleBack, battleLog,
+    startBattle, battleCommand, battleSong, battleItem, battleTarget, battleBack, battleLog, battleDamage, battleHeal,
     get battle() { return G.battle; },
     get zoneKey() { return G.zoneKey; }, setMode(m) { G.mode = m; },
     setGuestIntent: applyGuestIntent, snapshotState, resolveSongs: SONGS, setCompanion,

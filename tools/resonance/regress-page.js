@@ -458,6 +458,214 @@
     return G.codex.length + ' entries, ' + G.unlocked.length + ' zones';
   });
 
+  // ---------------------------------------------------------------- progression
+  check('progression: level cap is 60', () => {
+    R.newGame('Cap', 'blade', {}, null);
+    R.addXp(1000000);
+    assert(G.player.level === 60, 'a huge XP grant reached level ' + G.player.level + ', expected 60');
+    const points = G.player.points;
+    R.addXp(1000000);
+    assert(G.player.level === 60, 'XP past the cap reached level ' + G.player.level);
+    assert(G.player.points === points, 'XP past the cap granted another skill point');
+    assert(R.xpNeed(60) > 0, 'the level-60 threshold is missing');
+    return 'level 60 held; points ' + points;
+  });
+
+  check('progression: one skill point per level', () => {
+    R.newGame('Points', 'blade', {}, null);
+    const p = G.player;
+    const startingPoints = p.points;
+    for (let lvl = 1; lvl < 60; lvl++) {
+      const need = R.xpNeed(lvl);
+      assert(need === 60 + (lvl - 1) * 42, 'XP threshold changed at level ' + lvl + ': ' + need);
+      const before = p.points;
+      R.addXp(need);
+      assert(p.level === lvl + 1, 'exact threshold moved level ' + lvl + ' to ' + p.level);
+      assert(p.points === before + 1, 'level ' + p.level + ' granted ' + (p.points - before) + ' points');
+    }
+    assert(p.points === startingPoints + 59, 'level 60 has ' + p.points + ' points, expected ' + (startingPoints + 59));
+    return 'levels 1-60, points ' + startingPoints + ' -> ' + p.points;
+  });
+
+  check('callings: roles, tradeoffs and party auras are authored', () => {
+    const roles = new Set(), problems = [];
+    for (const [id, call] of Object.entries(C.CALLINGS)) {
+      if (!call.role || roles.has(call.role)) problems.push(id + ' has a missing or duplicate role');
+      roles.add(call.role);
+      for (const field of ['pros', 'cons', 'party']) {
+        if (!call[field] || String(call[field]).trim().length < 8) problems.push(id + ' has no useful ' + field);
+      }
+      if (!/party|companion|whole party|allies/i.test(call.party || '')) problems.push(id + ' party text names no party effect');
+    }
+    assert(problems.length === 0, problems.join('; '));
+    return Object.keys(C.CALLINGS).length + ' roles: ' + [...roles].join(', ');
+  });
+
+  check('callings: party auras change the battle line', () => {
+    const problems = [];
+    const auraBattle = (calling, prep) => {
+      G.battle = null; G.enemies.length = 0; G.boss = null; G.bossActive = false; G.bossBar = false; G.mode = 'play';
+      R.newGame('Aura ' + calling, calling, {}, null);
+      if (prep) prep();
+      G.battle = null; G.enemies.length = 0; G.mode = 'play';
+      R.startBattle([{ type: 'hound', hp: 70, maxHp: 70, name: 'Cacophony Hound', scale: 1, seed: 0, alive: true, dead: false }], {});
+      return G.battle;
+    };
+    const bBlade = auraBattle('blade', () => R.setCompanion('lyra'));
+    const comp = bBlade.party.find(c => c.role === 'companion');
+    if (!comp) problems.push('Glass-Hand battle has no companion');
+    else {
+      comp.maxHp = 1000; comp.hp = 1000;
+      R.battleDamage(comp, 100, false);
+      if (comp.hp !== 912) problems.push('Vanguard companion took ' + (1000 - comp.hp) + ', expected 88');
+    }
+
+    const bQuarry = auraBattle('quarry');
+    const qp = bQuarry.party.find(c => c.isPlayer);
+    qp.maxHp = 1000; qp.hp = 1000;
+    R.battleDamage(qp, 100, false);
+    if (qp.hp !== 908) problems.push('Underpin player took ' + (1000 - qp.hp) + ', expected 92');
+
+    const bCantor = auraBattle('cantor');
+    const cp = bCantor.party.find(c => c.isPlayer);
+    cp.maxHp = 1000; cp.hp = 1;
+    R.battleHeal(cp, 100, '#b6e59a');
+    if (cp.hp !== 116) problems.push('Refrain healed ' + (cp.hp - 1) + ', expected 115');
+
+    const bCorsair = auraBattle('corsair');
+    const xp = bCorsair.party.find(c => c.isPlayer);
+    const base = Math.round(86 + C.CALLINGS.corsair.speed * 24);
+    if (xp.spd !== base + 8) problems.push('Boarding Step gave speed ' + (xp.spd - base) + ', expected 8');
+    G.battle = null; G.enemies.length = 0; G.mode = 'play';
+
+    assert(problems.length === 0, problems.join('; '));
+    return 'Vanguard 88, Underpin 92, Refrain 115, Boarding Step +8';
+  });
+
+  check('progression: each calling starts with its free node and one point', () => {
+    const starting = {
+      blade: 'b_edge', cantor: 's_tending', corsair: 'h_nine',
+      archivist: 's_name', penitent: 'b_guard', quarry: 'h_second',
+    };
+    const callings = Object.keys(starting);
+    eq(Object.keys(C.CALLINGS).sort(), callings.slice().sort(), 'calling set');
+    const problems = [];
+    for (const calling of callings) {
+      R.newGame('Start ' + calling, calling, {}, null);
+      const expected = starting[calling];
+      if (!C.SKILLS[expected]) problems.push(calling + ' points at missing skill ' + expected);
+      if (JSON.stringify(Object.keys(G.skills).sort()) !== JSON.stringify([expected])) problems.push(calling + ' starts with ' + JSON.stringify(Object.keys(G.skills)));
+      if (JSON.stringify(C.CALLINGS[calling].skills) !== JSON.stringify([expected])) problems.push(calling + ' data lists ' + JSON.stringify(C.CALLINGS[calling].skills));
+      if (G.player.points !== 1) problems.push(calling + ' starts with ' + G.player.points + ' points');
+    }
+    assert(problems.length === 0, problems.join('; '));
+    return callings.length + ' callings: ' + callings.map(c => starting[c]).join(', ');
+  });
+
+  check('progression: every skill requires its path prerequisite', () => {
+    R.newGame('Paths', 'cantor', {}, null);
+    const problems = [];
+    for (const [id, s] of Object.entries(C.SKILLS)) {
+      const cost = C.skillCost(id);
+      const parents = (s.req || []).concat(s.reqAny ? [s.reqAny[0]] : []);
+      G.skills = {};
+      G.player.points = 10;
+      const learnedWithout = R.learnSkill(id);
+      if (parents.length) {
+        if (learnedWithout) problems.push(id + ' was learned without ' + parents.join(', '));
+        if (G.skills[id]) problems.push(id + ' survived a missing prerequisite');
+        if (G.player.points !== 10) problems.push(id + ' spent a point on a refused skill');
+      } else if (!learnedWithout || !G.skills[id]) {
+        problems.push(id + ' was refused despite having no prerequisite');
+      }
+
+      G.skills = {};
+      for (const req of parents) G.skills[req] = 1;
+      G.player.points = 20;
+      const learnedWith = R.learnSkill(id);
+      if (!learnedWith) problems.push(id + ' was refused with ' + (parents.join(', ') || 'no prerequisite'));
+      if (!G.skills[id]) problems.push(id + ' was not recorded after being learned');
+      if (G.player.points !== 20 - cost) problems.push(id + ' charged ' + (20 - G.player.points) + ' points, expected ' + cost);
+    }
+    assert(problems.length === 0, problems.join('; '));
+    return Object.keys(C.SKILLS).length + ' nodes checked';
+  });
+
+  check('progression: level 60 cannot fill every skill path', () => {
+    const nodes = Object.keys(C.SKILLS);
+    const totalCost = nodes.reduce((sum, id) => sum + C.skillCost(id), 0);
+    assert(totalCost === 105, 'full tree costs ' + totalCost + ' points, expected 105');
+    assert(nodes.length === 39, 'tree has ' + nodes.length + ' nodes, expected 39');
+    const route = ['blade', 'song', 'hedge'].reduce((sum, branch) => sum + Object.keys(C.SKILLS)
+      .filter(id => C.SKILLS[id].branch === branch && !C.SKILLS[id].alt)
+      .reduce((n, id) => n + C.skillCost(id), 0), 0);
+    assert(route === 66, 'one route through all three paths costs ' + route + ', expected 66');
+    const problems = [];
+    for (const [calling, call] of Object.entries(C.CALLINGS)) {
+      const free = (call.skills || []).reduce((sum, id) => sum + C.skillCost(id), 0);
+      if (route - free <= 61) problems.push(calling + ' can still take every tier at 61 points');
+    }
+    assert(problems.length === 0, problems.join('; '));
+    const attempt = points => {
+      R.newGame('CapTree', 'blade', {}, null);
+      G.player.points = points;
+      const order = nodes.slice().sort((a, b) => C.SKILLS[a].tier - C.SKILLS[b].tier);
+      for (const id of order) {
+        if (!G.skills[id]) R.learnSkill(id);
+      }
+      return { learned: Object.keys(G.skills).length, left: G.player.points };
+    };
+    const at60 = attempt(60), at61 = attempt(61);
+    assert(at60.learned < nodes.length, 'level 60 filled all ' + at60.learned + ' nodes');
+    assert(at61.learned < nodes.length, 'level 61 filled all ' + at61.learned + ' nodes');
+    return 'tree ' + totalCost + ', route ' + route + '; 60/61 points learned ' + at60.learned + '/' + at61.learned + ' nodes';
+  });
+
+  check('progression: a fork choice closes its sibling', () => {
+    const pairs = [];
+    for (const [id, s] of Object.entries(C.SKILLS)) {
+      for (const other of s.excludes || []) if (id < other) pairs.push([id, other]);
+    }
+    assert(pairs.length === 12, 'found ' + pairs.length + ' fork pairs, expected 12');
+    const problems = [];
+    for (const [first, second] of pairs) {
+      const s = C.SKILLS[first];
+      R.newGame('Fork', 'blade', {}, null);
+      G.skills = {};
+      for (const req of (s.req || []).concat(s.reqAny || [])) G.skills[req] = 1;
+      G.player.points = 50;
+      if (!R.learnSkill(first)) { problems.push(first + ' could not be learned'); continue; }
+      const left = G.player.points;
+      if (R.learnSkill(second)) problems.push(second + ' was learned after ' + first);
+      if (G.skills[second]) problems.push(second + ' was recorded after ' + first);
+      if (G.player.points !== left) problems.push(second + ' spent points after being closed');
+      if (C.skillClosedBy(second, G.skills) !== first) problems.push(second + ' does not report ' + first + ' as its closer');
+    }
+    assert(problems.length === 0, problems.join('; '));
+    return pairs.length + ' forks close cleanly';
+  });
+
+  check('progression: the sap choice grants one optional point', () => {
+    R.newGame('SapBurn', 'blade', {}, null);
+    const burnPoints = G.player.points;
+    R.giveItem('sap_list', 1);
+    R.resolveSap('burn');
+    assert(G.player.points === burnPoints + 1, 'burning the list granted ' + (G.player.points - burnPoints) + ' points');
+    assert(G.flags.sap_burned === 1, 'the burn choice did not set its flag');
+    assert(!R.hasItem('sap_list'), 'the burned list stayed in the pack');
+    R.resolveSap('burn');
+    assert(G.player.points === burnPoints + 1, 'a second resolve granted another point');
+
+    R.newGame('SapGive', 'blade', {}, null);
+    const givePoints = G.player.points, giveGold = G.player.gold;
+    R.giveItem('sap_list', 1);
+    R.resolveSap('give');
+    assert(G.player.points === givePoints, 'the give choice granted a skill point');
+    assert(G.player.gold === giveGold + 80, 'the give choice paid ' + (G.player.gold - giveGold) + ' gold');
+    assert(G.flags.sap_given === 1, 'the give choice did not set its flag');
+    return 'burn +1 point (once), give +80 gold instead';
+  });
+
   // ---------------------------------------------------------------- combat
   check('combat: boss battles keep each authored HP pool at level 1', () => {
     const pools = [
@@ -541,6 +749,12 @@
   };
   const pump = (b, seconds) => {
     for (let t = 0; t < seconds && G.battle; t += 1 / 60) R.update(1 / 60);
+  };
+  const forceEnemyTurn = b => {
+    const foe = b.foes.find(f => f.alive);
+    b.queue = [foe]; b.turn = 0; b.phase = 'between'; b.t = .5;
+    b.active = null; b.anim = null; b.pending = null;
+    return foe;
   };
   const pinned = fn => {
     const original = Math.random;
@@ -877,6 +1091,130 @@
     return 'guard held at 1 stamina; second heavy hit ' + (hp0 - p.hp);
   }));
 
+  check('combat: Cantor\'s Grace shields command battle', () => pinned(() => {
+    const b = openBattle('cantor', 1, () => { G.skills.s_grace = 1; });
+    const p = playerTurn(b);
+    p.voice = 80;
+    R.battleSong('tending');
+    resolveAnim(b);
+    assert(p.shield === 40, 'battle Grace set a ' + p.shield + '-point shield');
+    const foe = forceEnemyTurn(b);
+    pump(b, .1);
+    assert(foe.action && foe.action.target === p, 'the enemy did not face the shielded singer');
+    const hp0 = p.hp;
+    pump(b, 1.2);
+    assert(p.hp === hp0, 'a shielded singer lost ' + (hp0 - p.hp) + ' HP');
+    assert(p.shield < 40, 'the battle shield did not absorb the blow (' + p.shield + ')');
+    clearBattle();
+    return '40 -> ' + p.shield + ', hp held';
+  }));
+
+  check('combat: Resonant Chord echoes in the field and the line', () => pinned(() => {
+    clearBattle();
+    R.newGame('ChordField', 'cantor', {}, null);
+    G.mode = 'play'; G.enemies = [];
+    G.skills.s_root = 1; G.skills.s_chord = 1; G.player.voice = 80;
+    R.castSong('root');
+    pumpField(.7);
+    const beforeEcho = G.player.ward;
+    pumpField(.9);
+    const fieldWard = G.player.ward;
+    assert(fieldWard > 12, 'field chord left the ward at ' + fieldWard + ' (pre-echo ' + beforeEcho + ')');
+    clearBattle();
+    const b = openBattle('cantor', 1, () => { G.skills.s_root = 1; G.skills.s_chord = 1; });
+    const p = playerTurn(b);
+    p.voice = 80;
+    R.battleSong('root');
+    resolveAnim(b);
+    assert(p.ward === 4, 'battle chord left ' + p.ward + ' ward, expected 4 (3 + echo)');
+    clearBattle();
+    return 'field ward ' + beforeEcho.toFixed(1) + ' -> ' + fieldWard.toFixed(1) + '; battle 3 + 1';
+  }));
+
+  check('combat: Voice of the Narrow hides the song in field and battle', () => pinned(() => {
+    const runField = withSkill => {
+      clearBattle();
+      R.newGame('Narrow', 'cantor', {}, null);
+      G.mode = 'play'; G.encounterCd = 0; G.lockTarget = null;
+      const p = G.player; p.x = 1500; p.y = 1500; p.voice = 80;
+      if (withSkill) G.skills.s_narrow = 1;
+      const en = {
+        kind: 'enemy', type: 'hound', x: 1750, y: 1500, radius: 20, height: 52,
+        hp: 70, maxHp: 70, poise: 22, maxPoise: 22, dead: false,
+        state: 'idle', t: 0, cd: 0, speed: 0, seed: 0, wanderT: 99, dir: [0, 0],
+      };
+      G.enemies = [en];
+      R.castSong('tending');
+      const noise = R.noise();
+      for (let i = 0; i < 42; i++) R.update(1 / 60);
+      return { state: en.state, noise, narrowT: p.narrowT };
+    };
+    const loud = runField(false), hush = runField(true);
+    assert(loud.state === 'chase', 'the loud song did not draw the hound (' + loud.state + ')');
+    assert(hush.state === 'idle', 'the Narrow song still drew the hound (' + hush.state + ')');
+    assert(loud.noise >= 5.2, 'loud song noise was ' + loud.noise);
+    assert(hush.noise < 5.2, 'Narrow song noise was ' + hush.noise);
+
+    const runBattle = withSkill => {
+      clearBattle();
+      const b = openBattle('cantor', 1, () => {
+        R.setCompanion('lyra');
+        if (withSkill) G.skills.s_narrow = 1;
+      });
+      const p = playerTurn(b);
+      p.voice = 80;
+      if (withSkill) { R.battleSong('tending'); resolveAnim(b); }
+      assert(!withSkill || p.narrow === 3, 'Narrow did not mark the singer');
+      const foe = forceEnemyTurn(b);
+      const rnd = Math.random; Math.random = () => 0;
+      pump(b, .1);
+      Math.random = rnd;
+      return { target: foe.action && foe.action.target, p, companion: b.party.find(c => c.role === 'companion') };
+    };
+    const plain = runBattle(false), narrow = runBattle(true);
+    assert(plain.target === plain.p, 'without Narrow the enemy did not face the player');
+    assert(narrow.target === narrow.companion, 'the Narrow singer was still chosen as the target');
+    clearBattle();
+    return 'noise ' + loud.noise.toFixed(1) + ' -> ' + hush.noise.toFixed(1) + '; battle target moved to the companion';
+  }));
+
+  check('combat: Unison mends and wards the companion in field and battle', () => pinned(() => {
+    clearBattle();
+    R.newGame('UnisonField', 'cantor', {}, null);
+    R.setCompanion('lyra');
+    G.mode = 'play'; G.skills.s_unison = 1; G.skills.s_root = 1;
+    G.companion.hp = 10; G.player.voice = 80;
+    R.castSong('tending');
+    pumpField(.7);
+    assert(G.companion.hp > 10, 'field Unison did not mend the companion');
+    R.castSong('root');
+    pumpField(.7);
+    assert(G.companion.shield === 20, 'field Unison left ' + G.companion.shield + ' shield, expected 20');
+    clearBattle();
+    const b = openBattle('cantor', 1, () => {
+      R.setCompanion('lyra'); G.skills.s_unison = 1; G.companion.hp = 10;
+    });
+    const p = playerTurn(b);
+    p.voice = 80;
+    const co = b.party.find(c => c.role === 'companion');
+    assert(co && co.hp === 10, 'the battle companion did not start at 10 HP');
+    R.battleSong('tending');
+    resolveAnim(b);
+    assert(co.hp > 10, 'battle Unison did not mend the companion');
+    assert(co.shield === 20, 'battle Unison left ' + co.shield + ' shield, expected 20');
+    const foe = forceEnemyTurn(b);
+    const rnd = Math.random; Math.random = () => .99;
+    pump(b, .1);
+    Math.random = rnd;
+    assert(foe.action && foe.action.target === co, 'the enemy did not test the warded companion');
+    const hp0 = co.hp;
+    pump(b, 1.2);
+    assert(co.hp === hp0, 'the companion lost ' + (hp0 - co.hp) + ' HP through the ward');
+    assert(co.shield < 20, 'the companion shield did not absorb the blow');
+    clearBattle();
+    return 'field mend + 20 shield; battle mend + 20 shield, hit soaked';
+  }));
+
   check('combat: weapon speed sets the field swing', () => {
     clearBattle();
     R.newGame('Slow', 'quarry', {}, null);
@@ -893,6 +1231,330 @@
     clearBattle();
     return maul.name + ' ' + slow.toFixed(2) + 's vs ' + knife.name + ' ' + fast.toFixed(2) + 's';
   });
+
+  // ------------------------------------------------------- fork alternatives
+  // Every tier-4/6/8/9 alternative is driven through the real field or battle
+  // code. Each run learns only the node under test, because its sibling is
+  // excluded; the baseline run learns neither.
+  check('forks: Blade alternatives change the field and the battle line', () => pinned(() => {
+    const problems = [];
+    const bladeSkills = (...ids) => ids.reduce((s, id) => (s[id] = 1, s), {});
+
+    const dodgeRun = duelist => {
+      clearBattle();
+      R.newGame('Duel', 'blade', {}, null);
+      G.mode = 'play';
+      G.skills = bladeSkills(duelist ? 'b_duelist' : 'b_edge');
+      const p = G.player;
+      p.stamina = 100; p.maxStamina = 100; p.action = ''; p.dodging = 0;
+      R.startDodge();
+      const cost = 100 - p.stamina;
+      p.dodging = 0; p.guarding = true; p.parryT = .2; p.stamina = 60;
+      p.hp = p.maxHp = 500;
+      R.damagePlayer(10, {});
+      return { cost, riposte: p.riposteT };
+    };
+    const plainDodge = dodgeRun(false), duelDodge = dodgeRun(true);
+    if (!(duelDodge.cost < plainDodge.cost)) problems.push("Duelist's Step dodge cost " + duelDodge.cost + ' did not beat ' + plainDodge.cost);
+    if (Math.abs((plainDodge.cost - duelDodge.cost) - plainDodge.cost * .2) > .05) problems.push("Duelist's Step saved " + (plainDodge.cost - duelDodge.cost) + ' stamina');
+    if (plainDodge.riposte !== 2.2 || duelDodge.riposte !== 3.2) problems.push("parry opening " + plainDodge.riposte + '/' + duelDodge.riposte + ', expected 2.2/3.2');
+
+    const reaverHit = reaver => {
+      clearBattle();
+      R.newGame('Reaver', 'blade', {}, null);
+      G.mode = 'play';
+      G.skills = bladeSkills(reaver ? 'b_reaver' : 'b_edge');
+      const f = fieldTarget();
+      f.p.stamina = 60; f.p.maxStamina = 100;
+      const hp0 = f.en.hp;
+      fieldSwing(true, 90);
+      return { loss: hp0 - f.en.hp, stamina: f.p.stamina };
+    };
+    const plainHeavy = reaverHit(false), reaverHeavy = reaverHit(true);
+    if (!(reaverHeavy.loss > plainHeavy.loss * 1.15)) problems.push("Reaver's Weight dealt " + reaverHeavy.loss + ' vs ' + plainHeavy.loss);
+    if (!(reaverHeavy.stamina > plainHeavy.stamina + 4)) problems.push("Reaver's Weight restored " + (reaverHeavy.stamina - plainHeavy.stamina) + ' stamina');
+
+    const guardRun = steadfast => {
+      clearBattle();
+      R.newGame('Steadfast', 'blade', {}, null);
+      G.skills = bladeSkills(steadfast ? 'b_steadfast' : 'b_edge');
+      const p = G.player;
+      p.hp = p.maxHp = 1000; p.stamina = 100; p.guarding = true; p.parryT = 0;
+      p.guardHeavyUsed = 0; p.loadBearingUsed = 0;
+      R.damagePlayer(40, {});
+      return 1000 - p.hp;
+    };
+    const plainGuard = guardRun(false), steadyGuard = guardRun(true);
+    if (!(steadyGuard < plainGuard)) problems.push('Steadfast field guard took ' + steadyGuard + ' vs ' + plainGuard);
+    const guardBattle = openBattle('blade', 1, () => { G.skills.b_guard = 1; G.skills.b_steadfast = 1; });
+    const guardP = playerTurn(guardBattle);
+    R.battleCommand('guard');
+    resolveAnim(guardBattle);
+    if (guardP.guard !== 3) problems.push('Steadfast battle guard held ' + guardP.guard + ' blows, expected 3');
+    clearBattle();
+
+    const tidelessField = tideless => {
+      clearBattle();
+      R.newGame('Tideless', 'blade', {}, null);
+      G.mode = 'play';
+      G.skills = bladeSkills(tideless ? 'b_tideless' : 'b_edge');
+      const f = fieldTarget();
+      fieldSwing(false, 50);
+      return { shardT: f.en.shardT || 0, shardDmg: f.en.shardDmg || 0 };
+    };
+    const plainShard = tidelessField(false), everyShard = tidelessField(true);
+    if (plainShard.shardT || plainShard.shardDmg) problems.push('a plain first light hit left a shard');
+    if (everyShard.shardT <= 0 || everyShard.shardDmg !== 4) problems.push('Tideless left ' + JSON.stringify(everyShard));
+
+    const tidelessBattle = tideless => {
+      const b = openBattle('blade', 1, () => { if (tideless) G.skills.b_tideless = 1; });
+      const p = playerTurn(b);
+      const foe = b.foes[0];
+      const hp0 = foe.hp;
+      R.battleCommand('attack');
+      R.battleTarget(foe.id);
+      resolveAnim(b);
+      const loss = hp0 - foe.hp;
+      clearBattle();
+      return loss;
+    };
+    const plainHit = tidelessBattle(false), shardHit = tidelessBattle(true);
+    if (shardHit - plainHit !== 6) problems.push('Tideless battle hit added ' + (shardHit - plainHit) + ', expected 6');
+
+    assert(problems.length === 0, problems.join('; '));
+    return 'Duelist dodge ' + plainDodge.cost + '->' + duelDodge.cost + ', parry ' + plainDodge.riposte + '->' + duelDodge.riposte +
+      '; Reaver +' + (reaverHeavy.loss - plainHeavy.loss) + ' dmg/' + Math.round(reaverHeavy.stamina - plainHeavy.stamina) + ' stamina' +
+      '; Steadfast ' + plainGuard + '->' + steadyGuard + ', guard 3; Tideless shard +4, battle +6';
+  }));
+
+  check('forks: Song alternatives change cost, wards and echoes', () => pinned(() => {
+    const problems = [];
+    const resetSong = (extra) => {
+      clearBattle();
+      R.newGame('Songfork', 'cantor', {}, null);
+      G.mode = 'play';
+      G.skills = Object.assign({}, G.skills, extra || {});
+      G.enemies = [];
+      G.player.cooldowns = {};
+      G.player.hp = 1; G.player.voice = G.player.maxVoice = 90;
+      return G.player;
+    };
+
+    const humRun = hum => {
+      const p = resetSong(hum ? { s_hum: 1 } : {});
+      const voice0 = p.voice;
+      R.castSong('tending');
+      const spent = voice0 - p.voice;
+      pumpField(1.2);
+      return { spent, healed: p.hp - 1 };
+    };
+    const plainHum = humRun(false), hum = humRun(true);
+    if (plainHum.spent !== 11 || hum.spent !== 10) problems.push('Hum song costs ' + plainHum.spent + '/' + hum.spent + ', expected 11/10');
+    if (plainHum.healed !== 36 || hum.healed !== 40) problems.push('Hum mends ' + plainHum.healed + '/' + hum.healed + ', expected 36/40');
+
+    const rootWard = bright => {
+      const p = resetSong(bright ? { s_root: 1, s_bright: 1 } : { s_root: 1 });
+      R.castSong('root');
+      pumpField(1.2);
+      return p.ward;
+    };
+    const plainWard = rootWard(false), brightWard = rootWard(true);
+    // The ward ticks down while the cast resolves, so compare the 3-point gap.
+    if (!(plainWard > 11 && Math.abs((brightWard - plainWard) - 3) < .01)) problems.push('Root ward ' + plainWard + '/' + brightWard + ', expected a 3-point gap above 11');
+
+    const nameHit = bright => {
+      resetSong(Object.assign({ s_name: 1 }, bright ? { s_bright: 1 } : {}));
+      const f = fieldTarget();
+      f.en.hp = f.en.maxHp = 300;
+      G.lockTarget = f.en;
+      R.castSong('name');
+      pumpField(1.2);
+      return 300 - f.en.hp;
+    };
+    const plainName = nameHit(false), brightName = nameHit(true);
+    if (plainName !== 46) problems.push('Read the Name dealt ' + plainName + ', expected 46');
+    if (brightName !== 55) problems.push('Bright Air Read the Name dealt ' + brightName + ', expected 55');
+
+    const holdField = hold => {
+      const p = resetSong(hold ? { s_hold: 1 } : {});
+      R.setCompanion('lyra');
+      const co = G.companion; co.shield = 0;
+      R.castSong('tending');
+      pumpField(1.2);
+      return { shield: p.shield || 0, companion: co.shield || 0 };
+    };
+    const plainHold = holdField(false), held = holdField(true);
+    if (plainHold.shield || plainHold.companion) problems.push('a plain song left ' + JSON.stringify(plainHold));
+    if (!(held.shield > 11 && held.companion === 12)) problems.push('Held Breath left ' + JSON.stringify(held));
+    const holdBattle = openBattle('cantor', 1, () => { R.setCompanion('lyra'); G.skills.s_hold = 1; });
+    const holdP = playerTurn(holdBattle);
+    holdP.voice = 90;
+    R.battleSong('tending');
+    resolveAnim(holdBattle);
+    const holdCo = holdBattle.party.find(c => c.role === 'companion');
+    if (holdP.shield !== 12 || !holdCo || holdCo.shield !== 12) problems.push('battle Held Breath left ' + holdP.shield + '/' + (holdCo && holdCo.shield));
+    clearBattle();
+
+    const choirRun = choir => {
+      const p = resetSong(choir ? { s_chord: 1, s_choir: 1 } : { s_chord: 1 });
+      R.castSong('tending');
+      pumpField(1.8);
+      return p.hp - 1;
+    };
+    const plainEcho = choirRun(false), choirEcho = choirRun(true);
+    if (plainEcho !== 54 || choirEcho !== 63) problems.push('Chord echo healed ' + plainEcho + '/' + choirEcho + ', expected 54/63');
+    const choirBattle = openBattle('cantor', 1, () => { G.skills.s_root = 1; G.skills.s_chord = 1; G.skills.s_choir = 1; });
+    const choirP = playerTurn(choirBattle);
+    choirP.voice = 90;
+    R.battleSong('root');
+    resolveAnim(choirBattle);
+    if (choirP.ward !== 5) problems.push('Choir Root ward ' + choirP.ward + ', expected 5');
+    clearBattle();
+
+    assert(problems.length === 0, problems.join('; '));
+    return 'Hum 11->10 voice, 36->40 mend; Bright ward +3, name 46->55; Held Breath >11/12; Choir echo 54->63, battle ward 5';
+  }));
+
+  check('forks: Hedge alternatives change movement, loot, tonics and rest', () => {
+    const problems = [];
+    const fleetDodge = fleet => {
+      clearBattle();
+      R.newGame('Fleet', 'blade', {}, null);
+      G.mode = 'play';
+      if (fleet) G.skills.h_fleet = 1;
+      const p = G.player;
+      p.stamina = 100; p.maxStamina = 100; p.action = ''; p.dodging = 0;
+      R.startDodge();
+      return 100 - p.stamina;
+    };
+    const plainDodge = fleetDodge(false), fleetStep = fleetDodge(true);
+    if (Math.abs(plainDodge - 23) > .01 || Math.abs(fleetStep - 19.55) > .01) problems.push('Fleet dodge costs ' + plainDodge + '/' + fleetStep + ', expected 23/19.55');
+
+    const moveSpeed = fleet => {
+      clearBattle();
+      R.newGame('FleetMove', 'blade', {}, null);
+      G.mode = 'play';
+      if (fleet) G.skills.h_fleet = 1;
+      const p = G.player;
+      p.x = 1500; p.y = 1500; p.action = ''; p.dodging = 0; p.mvx = 0; p.mvy = 0;
+      G.input.right = 1; G.input.left = 0; G.input.up = 0; G.input.down = 0; G.input.guard = false;
+      for (let i = 0; i < 90; i++) R.update(1 / 60);
+      return Math.abs(p.mvx);
+    };
+    const plainWalk = moveSpeed(false), fleetWalk = moveSpeed(true);
+    if (!(fleetWalk > plainWalk * 1.09)) problems.push('Fleet walk ' + fleetWalk.toFixed(1) + ' vs ' + plainWalk.toFixed(1));
+
+    const goldDrop = scavenge => {
+      clearBattle();
+      R.newGame('Scavenge', 'blade', {}, null);
+      G.mode = 'play';
+      if (scavenge) G.skills.h_scavenge = 1;
+      const f = fieldTarget();
+      f.en.hp = 1; f.en.maxHp = 1;
+      G.player.gold = 0;
+      const rnd = Math.random; Math.random = () => .4;
+      try { fieldSwing(true, 60); } finally { Math.random = rnd; }
+      return G.player.gold;
+    };
+    const plainGold = goldDrop(false), scavGold = goldDrop(true);
+    if (plainGold !== 4 || scavGold !== 6) problems.push('kill gold ' + plainGold + '/' + scavGold + ', expected 4/6');
+
+    const harvest = scavenge => {
+      clearBattle();
+      R.newGame('Harvest', 'blade', {}, null);
+      G.mode = 'play';
+      if (scavenge) G.skills.h_scavenge = 1;
+      const p = G.player; p.x = 860; p.y = 760;
+      const before = G.inv.herb || 0;
+      const target = R.interactTarget();
+      if (!target || target.kind !== 'pickup') throw new Error('the Oakhaven herb pickup is not in reach');
+      R.interact();
+      return (G.inv.herb || 0) - before;
+    };
+    const plainHarvest = harvest(false), scavHarvest = harvest(true);
+    if (plainHarvest !== 1 || scavHarvest !== 2) problems.push('harvest gave ' + plainHarvest + '/' + scavHarvest + ', expected 1/2');
+
+    const trailUse = trail => {
+      clearBattle();
+      R.newGame('Trail', 'cantor', {}, null);
+      if (trail) G.skills.h_trail = 1;
+      const p = G.player; p.hp = 10;
+      R.useItem('tonic');
+      const healed = p.hp - 10;
+      R.giveItem('honey', 1);
+      p.voice = 0;
+      R.useItem('honey');
+      return { healed, voice: p.voice };
+    };
+    const plainTrail = trailUse(false), trail = trailUse(true);
+    if (plainTrail.healed !== 42 || trail.healed !== 57) problems.push('tonic healed ' + plainTrail.healed + '/' + trail.healed + ', expected 42/57');
+    if (plainTrail.voice !== 30 || trail.voice !== 40) problems.push('honey restored ' + plainTrail.voice + '/' + trail.voice + ', expected 30/40');
+
+    const rest = longroad => {
+      clearBattle();
+      R.newGame('Rest', 'blade', {}, null);
+      if (longroad) G.skills.h_longroad = 1;
+      R.setCompanion('lyra');
+      const co = G.companion; co.maxHp = 100; co.hp = 10;
+      const p = G.player; p.inv.tonic = 0;
+      R.restAt({ x: p.x, y: p.y });
+      return { companion: co.hp, tonic: p.inv.tonic || 0 };
+    };
+    const plainRest = rest(false), roadRest = rest(true);
+    if (plainRest.companion !== 10 || plainRest.tonic !== 0) problems.push('plain rest left ' + JSON.stringify(plainRest));
+    if (roadRest.companion !== 30 || roadRest.tonic !== 1) problems.push('The Long Road rest left ' + JSON.stringify(roadRest));
+
+    assert(problems.length === 0, problems.join('; '));
+    return 'Fleet dodge 23->19.55, walk +10%; Scavenger gold 4->6, harvest 1->2; Trailwise tonic 42->57, honey 30->40; Long Road 10->30 hp +1 tonic';
+  });
+
+  check('callings: Archivist and Penitent auras reach the battle line', () => pinned(() => {
+    const problems = [];
+
+    const critHit = archivist => {
+      const b = openBattle('archivist', 1);
+      if (!archivist) G.callingId = 'blade';
+      const p = playerTurn(b);
+      const foe = b.foes[0];
+      const hp0 = foe.hp;
+      const rnd = Math.random; Math.random = () => .15;
+      try {
+        R.battleCommand('attack');
+        R.battleTarget(foe.id);
+        resolveAnim(b);
+      } finally { Math.random = rnd; }
+      const loss = hp0 - foe.hp;
+      clearBattle();
+      return loss;
+    };
+    const plainCrit = critHit(false), archivistCrit = critHit(true);
+    if (!(archivistCrit > plainCrit)) problems.push('The Ledger aura dealt ' + archivistCrit + ' vs ' + plainCrit);
+
+    const quietHit = penitent => {
+      clearBattle();
+      R.newGame('Quiet', 'cantor', {}, null);
+      clearBattle();
+      R.startBattle([{ type: 'quiet', hp: 300, maxHp: 300, name: 'Hollow Quiet', atk: 40, def: 0, spd: 50, scale: 1, seed: 0, alive: true, dead: false }], {});
+      const b = G.battle;
+      b.foes[0].atk = 40;
+      if (penitent) G.callingId = 'penitent';
+      const p = b.party.find(c => c.isPlayer);
+      p.hp = p.maxHp = 500; p.guard = 0; p.ward = 0; p.shield = 0;
+      const foe = forceEnemyTurn(b);
+      pump(b, .1);
+      const aimed = !!foe.action && foe.action.target === p;
+      pump(b, 1.2);
+      const loss = 500 - p.hp;
+      clearBattle();
+      return { loss, aimed };
+    };
+    const plainQuiet = quietHit(false), wardQuiet = quietHit(true);
+    if (!plainQuiet.aimed || !wardQuiet.aimed) problems.push('the quiet did not face the solo player');
+    if (!(wardQuiet.loss < plainQuiet.loss)) problems.push('Cinder Ward took ' + wardQuiet.loss + ' vs ' + plainQuiet.loss);
+
+    assert(problems.length === 0, problems.join('; '));
+    return 'Ledger crit ' + plainCrit + ' -> ' + archivistCrit + '; Cinder Ward ' + plainQuiet.loss + ' -> ' + wardQuiet.loss;
+  }));
 
   check('combat: three-hound encounter completes for all six callings', () => pinned(() => {
     const problems = [];
