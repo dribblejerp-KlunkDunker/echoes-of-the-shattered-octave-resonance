@@ -144,6 +144,34 @@ for (const [i, spawn] of (C.SPAWNS || []).entries()) {
   check(enemies.has(spawn.type), `SPAWNS[${i}]: enemy "${spawn.type}" is not an enemy`);
   check(Array.isArray(spawn.pos) && spawn.pos.length === 2, `SPAWNS[${i}]: pos must be [x,y]`);
 }
+
+// Named packs are authored encounters, not just spawn counts. Every member
+// must land in the pack's zone, and the four tactical questions must all have
+// at least one pack that asks them.
+const packAsks = new Set(['guarding', 'positioning', 'song timing', 'target priority']);
+const seenPackAsks = new Set();
+const packIds = new Set();
+for (const [i, pack] of (C.PACKS || []).entries()) {
+  check(pack && typeof pack.id === 'string' && pack.id.trim(), `PACKS[${i}]: missing id`);
+  check(!packIds.has(pack.id), `PACKS[${i}]: duplicate id "${pack.id}"`);
+  packIds.add(pack.id);
+  check(zones.has(pack.zone), `PACKS[${i}].zone: zone "${pack.zone}" is not a zone`);
+  check(packAsks.has(pack.ask), `PACKS[${i}].ask: unknown tactic "${pack.ask}"`);
+  seenPackAsks.add(pack.ask);
+  check(typeof pack.name === 'string' && pack.name.trim(), `PACKS[${i}]: missing name`);
+  check(typeof pack.hint === 'string' && pack.hint.trim(), `PACKS[${i}]: missing hint`);
+  check(Array.isArray(pack.members) && pack.members.length >= 2, `PACKS[${i}]: needs at least two members`);
+  for (const [n, member] of (pack.members || []).entries()) {
+    check(enemies.has(member.type), `PACKS[${i}].members[${n}]: enemy "${member.type}" is not an enemy`);
+    check(Array.isArray(member.pos) && member.pos.length === 2, `PACKS[${i}].members[${n}]: pos must be [x,y]`);
+    const zone = C.ZONES[pack.zone];
+    if (zone && Array.isArray(member.pos)) {
+      check(member.pos[0] >= 0 && member.pos[1] >= 0 && member.pos[0] <= zone.w && member.pos[1] <= zone.h,
+        `PACKS[${i}].members[${n}]: out of bounds in ${pack.zone}`);
+    }
+  }
+}
+for (const ask of packAsks) check(seenPackAsks.has(ask), `PACKS: no encounter asks for ${ask}`);
 for (const [i, lamp] of (C.LAMPS || []).entries()) {
   check(zones.has(lamp.zone), `LAMPS[${i}]: zone "${lamp.zone}" is not a zone`);
   check(Array.isArray(lamp.pos) && lamp.pos.length === 2, `LAMPS[${i}]: pos must be [x,y]`);

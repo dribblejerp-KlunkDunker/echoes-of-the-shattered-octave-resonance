@@ -573,6 +573,14 @@ RES.UI = (function () {
     dialogueNode = null;
   }
 
+  function requestCloseDialogue() {
+    if (RES.GAME.canCloseDialogue && !RES.GAME.canCloseDialogue()) {
+      toast('Choose a response to finish the scene.', 'voice');
+      return;
+    }
+    RES.GAME.endDialogue();
+  }
+
   // ---------------------------------------------------------------- menu shell
   function openMenu(tab) {
     if (!G.player || G.mode === 'battle' || G.mode === 'dialogue' || G.mode === 'dead' || G.mode === 'ending') return;
@@ -914,7 +922,7 @@ RES.UI = (function () {
       b.addEventListener('click', () => openMenu(['map', 'journal', 'inventory', 'skills', 'craft'][i] || 'character'));
     });
     // dialogue
-    $('dlg-close').addEventListener('click', () => RES.GAME.endDialogue());
+    $('dlg-close').addEventListener('click', requestCloseDialogue);
     $('dlg-text').addEventListener('click', () => { const n = dialogueNode; if (n && !(RES.GAME.availableChoices(n).length)) RES.GAME.advance(); });
     $('dlg-hint').addEventListener('click', () => { const n = dialogueNode; if (n && !(RES.GAME.availableChoices(n).length)) RES.GAME.advance(); });
     // death/ending
@@ -1216,7 +1224,7 @@ RES.UI = (function () {
     const log = b.log || [];
     s += log.length + '|' + log.slice(-4).join('§') + '|';
     s += (b.queue || []).map(c => c.id + (c === b.active ? '*' : '') + (c.alive ? '' : 'x')).join(',') + '|';
-    s += b.party.map(c => c.id + ':' + (c.alive ? Math.ceil(c.hp) + '/' + Math.ceil(c.maxHp) + '/' + Math.ceil(c.voice) + '/' + Math.ceil(c.maxVoice) : 'down')).join(',') + '|';
+    s += b.party.map(c => c.id + ':' + (c.alive ? Math.ceil(c.hp) + '/' + Math.ceil(c.maxHp) + '/' + Math.ceil(c.voice) + '/' + Math.ceil(c.maxVoice) + '/' + (c.marked || 0) + '/' + Math.ceil(c.shield || 0) + '/' + Math.ceil(c.ward || 0) + '/' + (c.guard || 0) + '/' + (c.burnTurns || 0) : 'down')).join(',') + '|';
     const boss = b.foes.find(f => f.boss);
     if (boss) s += 'B:' + boss.id + ':' + Math.ceil(boss.hp) + '/' + Math.ceil(boss.maxHp) + ':' + (boss.phase2 ? 1 : 0) + ':' + boss.name;
     return s;
@@ -1237,7 +1245,7 @@ RES.UI = (function () {
         const portrait = c.isPlayer ? playerPortrait : 'img/p_' + (c.name.toLowerCase().indexOf('lyra') >= 0 ? 'lyra' : 'kaelen') + '.jpg';
         return `<div class="bt-card ${c === b.active ? 'on' : ''} ${!c.alive ? 'down' : ''}" data-b-targetcard="${c.id}">
           <div class="bt-face" style="background-image:url(${portrait})"></div>
-          <div class="bt-cardbody"><b>${esc(c.name)}</b><span>${c.alive ? Math.ceil(c.hp) + ' / ' + c.maxHp : 'Down'}</span>
+          <div class="bt-cardbody"><b>${esc(c.name)}</b><span>${c.alive ? Math.ceil(c.hp) + ' / ' + c.maxHp : 'Down'}${c.marked ? ' · marked' : ''}${c.shield ? ' · ' + Math.ceil(c.shield) + ' shield' : ''}${c.ward ? ' · ' + Math.ceil(c.ward) + ' ward' : ''}${c.guard ? ' · guard' : ''}${c.burnTurns ? ' · burn' : ''}</span>
             <div class="bt-hp"><i style="width:${pct(c.hp, c.maxHp)}%"></i></div>
             <div class="bt-vo"><i style="width:${pct(c.voice, c.maxVoice)}%"></i></div></div>
         </div>`;
@@ -1451,7 +1459,7 @@ RES.UI = (function () {
     const k = (e.key || '').toLowerCase();
     try { E.audio.init(); E.audio.resume(); } catch (err) { /* no audio */ }
     if (G.mode === 'dialogue') {
-      if (k === 'escape') { e.preventDefault(); RES.GAME.endDialogue(); return; }
+      if (k === 'escape') { e.preventDefault(); requestCloseDialogue(); return; }
       if (/^[1-9]$/.test(k) && dialogueNode && RES.GAME.availableChoices(dialogueNode).length) { e.preventDefault(); RES.GAME.choose(parseInt(k, 10) - 1); return; }
       if (k === ' ' || k === 'enter') {
         e.preventDefault();

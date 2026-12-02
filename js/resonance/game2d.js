@@ -333,6 +333,13 @@ RES.GAME = (function () {
         G.enemies.push(makeEnemy(sp.type, x, y, { patrol: sp.patrol, elite: sp.elite, name: sp.name, seed: i++ }));
       }
     }
+    for (const pack of C.PACKS || []) {
+      if (pack.zone !== G.zoneKey) continue;
+      for (const m of pack.members || []) {
+        const en = makeEnemy(m.type, m.pos[0], m.pos[1], { seed: i++, packId: pack.id, packRole: m.role || '' });
+        G.enemies.push(en);
+      }
+    }
   }
 
   function makeEnemy(type, x, y, opts) {
@@ -346,6 +353,7 @@ RES.GAME = (function () {
       staggerT: 0, atk: null, dead: false, fade: 0, radius: d.radius, height: d.height,
       scale, elite: !!(opts && opts.elite), name: (opts && opts.name) || null, seed: (opts && opts.seed) || 0,
       patrol: (opts && opts.patrol) || 0, hitFlash: 0, boss: type === 'wearer', phase2: false,
+      packId: (opts && opts.packId) || null, packRole: (opts && opts.packRole) || '',
       summonCd: 6, alive: true,
     };
   }
@@ -506,6 +514,7 @@ RES.GAME = (function () {
 
   // ---------------------------------------------------------------- dialogue facade
   const g = {
+    get calling() { return G.callingId; },
     flag(n, v) { if (v === undefined) return G.flags[n]; G.flags[n] = v; return v; },
     has(id) { return hasItem(id); }, count(id) { return G.inv[id] || 0; },
     give(id, n) { giveItem(id, n || 1); }, take(id, n) { takeItem(id, n || 1); },
@@ -1284,6 +1293,19 @@ RES.GAME = (function () {
     if (RES.UI) RES.UI.openDialogue(G.dialogue.npc, next);
   }
 
+  // Story scenes have no NPC to reopen. If a scene still has a continuation
+  // or a choice, closing it would strand the chronicle in the middle of a beat.
+  // The choice itself may still end the scene with an explicit "Not yet".
+  function canCloseDialogue() {
+    if (!G.dialogue) return true;
+    if (G.dialogue.npc || (G.dialogue.tree !== 'story' && G.dialogue.tree !== 'finale')) return true;
+    const tree = C.DIALOGUES[G.dialogue.tree];
+    const node = tree && typeof G.dialogue.node === 'string' && own(tree.nodes, G.dialogue.node) ? tree.nodes[G.dialogue.node] : null;
+    if (!node) return true;
+    if (node.next !== null && node.next !== undefined) return false;
+    return !(node.choices && availableChoices(node).length);
+  }
+
   function endDialogue() {
     const wasFinale = G.dialogue && G.dialogue.tree === 'finale';
     G.mode = G.battle ? 'battle' : (G.mode === 'ending' ? 'ending' : 'play');
@@ -1625,6 +1647,14 @@ RES.GAME = (function () {
     stageQuest('mq', 6);
     toast('The Steam Golems come down the casing stairs. Hold the room.', 'bad');
     startBattle([a, b], { boss: true });
+    const battle = G.battle;
+    if (battle && G.flags.casing_braced) {
+      const late = battle.foes.find(f => !f.boss);
+      if (late) {
+        late.stagger = 1;
+        battle.log.push('The braced landing holds one golem back; it loses its first turn.');
+      }
+    }
   }
 
   function tryAegis(t) {
@@ -1741,6 +1771,17 @@ RES.GAME = (function () {
     if (RES.UI) RES.UI.cinema(true);
     toast('The Wearer is here. It has been practising your voice.', 'bad');
     startBattle([en], { boss: true, ally: 'lyra' });
+    const battle = G.battle;
+    if (battle && G.flags.coda_score) {
+      battle.party.forEach(c => { c.shield = (c.shield || 0) + 20; });
+      battle.log.push('The marked score holds the coda above the second voice; the line opens with a 20-point ward.');
+    }
+    if (battle && G.flags.lamps_ward) {
+      const wearer = battle.foes.find(f => f.boss);
+      if (wearer) { wearer.burnTurns = 3; wearer.burnDmg = 6; }
+      battle.log.push('The glass-fire in the lamps takes the Wearer; it will burn for three rounds.');
+    }
+    if (battle && RES.UI) RES.UI.battleRefresh();
   }
 
   function startPart3() {
@@ -1773,7 +1814,13 @@ RES.GAME = (function () {
     const end = Object.assign({}, base, { paras: (base.paras || []).slice() });
     const remembered = [];
     if (G.flags.sang_fifth) remembered.push('You sang the falling fifth with Lyra in the casing.');
-    if (G.flags.aldric_names) remembered.push('You spent Aldric\'s sixty seconds on the names of the men below.');
+    if (G.flags.casing_braced) remembered.push('You braced the casing and held one golem on the stair.');
+    if (G.flags.casing_cut) remembered.push('You cut the steam feed and opened the golems to the fifth.');
+    if (G.flags.pump_choir) remembered.push('You sang the pump-men up the shaft; all twelve came home.');
+    if (G.flags.pump_winch) remembered.push('You rigged the cage for a second trip; all twelve came home.');
+    if (G.flags.aldric_names && !G.flags.pump_choir && !G.flags.pump_winch) remembered.push('You spent Aldric\'s sixty seconds on the names of the men below.');
+    if (G.flags.coda_score) remembered.push('You read the office score and kept the coda above the second voice.');
+    if (G.flags.lamps_ward) remembered.push('You set the lamps in glass-fire and made the Wearer walk into it.');
     if (G.flags.press_taken) remembered.push('You carried the Office hand-press out of the Malting.');
     if (G.flags.choir_open) remembered.push('You rang all four Cantors\' tombs yourself.');
     const sideDone = ['reed', 'tomas', 'bees'].filter(id => G.quests[id] && G.quests[id].done);
@@ -2135,6 +2182,8 @@ RES.GAME = (function () {
     if (!group.length) return false;
     const p = G.player;
     const boss = !!group.find(e => e.boss);
+    const packId = group[0] && group[0].packId;
+    const pack = packId && group.every(e => e.packId === packId) ? (C.PACKS || []).find(p => p.id === packId) : null;
     const party = [makePartyMember()];
     if (G.companion && G.companion.hp > 0) {
       const c = G.companion;
@@ -2195,7 +2244,7 @@ RES.GAME = (function () {
         hp, maxHp: hp, atk: Math.round(d.dmg * (en.boss ? 1.25 : 1)), def: Math.round(d.poise * .16),
         spd: Math.round(46 + d.speed * .4), alive: true, guard: 0, ward: 0, hurtT: 0, seed: en.seed + 17,
         boss: !!en.boss, worldRef: en, pos: { x: p.x + lay[0], y: p.y + lay[1], bx: p.x + lay[0], by: p.y + lay[1] }, height: d.height,
-        phase2: false, intent: null,
+        phase2: false, intent: null, packId: en.packId || null, packRole: en.packRole || '',
       };
     });
     const stage = BATTLE_STAGE[G.zoneKey] || [p.x, p.y];
@@ -2209,7 +2258,7 @@ RES.GAME = (function () {
     });
     G.battle = {
       party, foes, all: party.concat(foes), round: 1, queue: [], turn: 0, phase: 'intro', t: 0,
-      active: null, anim: null, log: [], pending: null, boss, bossZone: G.zoneKey, bossKind: G.flags.boss_kind || '', bossPhase: '', encounter: group, result: null,
+      active: null, anim: null, log: [], pending: null, boss, pack, bossZone: G.zoneKey, bossKind: G.flags.boss_kind || '', bossPhase: '', encounter: group, result: null,
       saved: { x: p.x, y: p.y, zone: G.zoneKey }, stage, started: Date.now(), notice: '',
     };
     G.mode = 'battle'; G.lockTarget = null; G.encounterCd = 2;
@@ -2225,6 +2274,7 @@ RES.GAME = (function () {
     if (!boss) sfx('tell');
     const bossName = boss ? (group.find(e => e.boss) || {}).name || 'The Wearer' : '';
     G.battle.log.push(boss ? bossName + ' turns toward you. The room is holding its breath.' : 'Cacophony. The air goes tight and bright.');
+    if (pack) G.battle.log.push(pack.name + ' — ' + pack.hint);
     G.battle.log.push('Round 1 — choose your opening.');
     if (p.callingId === 'archivist') ledgerLore(G.battle);
     if (RES.UI) { RES.UI.battleStart(G.battle); RES.UI.refreshHUD(); }
@@ -2283,7 +2333,7 @@ RES.GAME = (function () {
     while (guard++ < 12) {
       if (b.turn >= b.queue.length) {
         b.round++;
-        b.party.forEach(c => { if (c.narrow > 0) c.narrow--; });
+        b.party.forEach(c => { if (c.narrow > 0) c.narrow--; if (c.marked > 0) c.marked--; });
         if (tickBurns(b)) return;
         b.queue = b.queue.filter(c => c.alive);
         if (!b.queue.length) rollBattleQueue(b);
@@ -2353,8 +2403,13 @@ RES.GAME = (function () {
       const kind = b.bossKind;
       const hpFrac = c.hp / c.maxHp;
       if (kind === 'golems' && !b.bossPhase && hpFrac <= .65) {
-        b.bossPhase = 'steam'; c.bossShield = 1;
-        b.log.unshift('The casing vents. The golems lock shoulders in the steam — guard through it, or sing the fifth into the vent.');
+        if (G.flags.casing_cut) {
+          b.bossPhase = 'steam-vented'; c.bossShield = 0;
+          b.log.unshift('The cut feed line whips loose. The golems cannot lock shoulders; the vent is already open.');
+        } else {
+          b.bossPhase = 'steam'; c.bossShield = 1;
+          b.log.unshift('The casing vents. The golems lock shoulders in the steam — guard through it, or sing the fifth into the vent.');
+        }
       } else if (kind === 'aegis' && !b.bossPhase && hpFrac <= .6) {
         b.bossPhase = 'hymn'; c.bossShield = 1;
         b.log.unshift('The Aegis opens its chest. Hymn 9 fills the cloister — answer it with the Root Note, or break yourself on the guard.');
@@ -2367,8 +2422,8 @@ RES.GAME = (function () {
       }
     }
     if (b.bossKind === 'golems' && c.type === 'golem') {
-      act.label = b.bossPhase === 'steam' ? 'vents the casing through the guard' : 'vents a wall of steam';
-      act.foretell = 'building pressure'; act.aoe = true; act.mult = b.bossPhase === 'steam' ? .9 : .78;
+      act.label = b.bossPhase === 'steam' ? 'vents the casing through the guard' : b.bossPhase === 'steam-vented' ? 'claws through its open vent' : 'vents a wall of steam';
+      act.foretell = 'building pressure'; act.aoe = true; act.mult = b.bossPhase === 'steam' ? .9 : b.bossPhase === 'steam-vented' ? 1.05 : .78;
     } else if (b.bossKind === 'aegis' && c.boss) {
       act.label = b.bossPhase === 'hymn' ? 'holds Hymn 9 against the room' : 'brings the bell down';
       act.foretell = b.bossPhase === 'hymn' ? 'holding the hymn' : 'raising the bell';
@@ -2383,6 +2438,14 @@ RES.GAME = (function () {
         act.target = lyra; act.label = 'sings the second voice through Lyra'; act.foretell = 'turning toward the coda'; act.mult = 1.05; act.drain = 16;
       } else if (b.round % 3 === 0) { act.aoe = true; act.mult = .95; act.label = 'sings the whole octave at once'; }
       else act.mult = 1.15;
+    } else if (c.packRole === 'marker' && b.round % 2 === 0) {
+      act.label = 'writes a name against the line';
+      act.foretell = 'reading a name from the mask';
+      act.mark = 2; act.mult = .65;
+    } else if (c.packRole === 'bell' && b.round % 2 === 0) {
+      act.label = 'brings the bell down twice';
+      act.foretell = 'raising both arms';
+      act.double = true; act.mult = 1;
     } else if (c.type === 'golem') { act.label = 'vents a wall of steam'; act.foretell = 'building pressure'; act.aoe = true; act.mult = .78; }
     else if (c.type === 'proctor') { act.label = 'reads a name aloud'; act.foretell = 'reading from the mask'; act.mult = 1.15; }
     else if (c.type === 'quiet') { act.label = 'takes the air out of the room'; act.foretell = 'swallowing sound'; act.mult = .7; act.drain = 12; }
@@ -2666,6 +2729,14 @@ RES.GAME = (function () {
         if (t.side === 'party' && G.callingId === 'penitent' && (a.type === 'quiet' || a.type === 'swarm')) dmg *= .9;
         if (t.ward > 0) dmg *= .75;
         battleDamage(t, dmg, false);
+        if (act.mark && t.alive) {
+          t.marked = act.mark;
+          b.log.push('The Proctor marks ' + t.name + '; blows against them will tell more.');
+        }
+        if (act.double && t.alive) {
+          b.log.push('The bell comes back around before the guard can reset.');
+          battleDamage(t, a.atk * .55 * rand(.9, 1.1) - t.def * .55, false);
+        }
         if (act.drain) battleVoice(t, -act.drain);
         E.spark(t.pos.x, t.pos.y - 46, a.type === 'quiet' ? '#c0a6ff' : '#ff9a86', 10, 160);
         const ang = Math.atan2(t.pos.y - a.pos.y, t.pos.x - a.pos.x);
@@ -2687,6 +2758,7 @@ RES.GAME = (function () {
     if (target.side === 'party') {
       if (G.callingId === 'quarry') dmg = Math.max(1, Math.round(dmg * .92));
       else if (G.callingId === 'blade' && target.role === 'companion') dmg = Math.max(1, Math.round(dmg * .88));
+      if ((target.marked || 0) > 0) dmg = Math.max(1, Math.round(dmg * 1.25));
     }
     if ((target.shield || 0) > 0) {
       const soaked = Math.min(target.shield, dmg);
@@ -2997,7 +3069,7 @@ RES.GAME = (function () {
       id: c.id, name: c.name, hp: Math.round(c.hp), maxHp: c.maxHp, voice: Math.round(c.voice || 0), maxVoice: c.maxVoice || 0,
       alive: !!c.alive, isGuest: !!c.isGuest, isPlayer: !!c.isPlayer, isLyra: !!c.isLyra, role: c.role || '',
       side: c.side, ability: c.ability || null, abilityName: c.abilityName || '', songs: (c.songs || []).slice(),
-      calling: c.calling || '', abilityCd: c.abilityCd || 0,
+      calling: c.calling || '', abilityCd: c.abilityCd || 0, marked: c.marked || 0,
       level: c.level || 1, boss: !!c.boss, type: c.type || '', scale: c.scale || 1, seed: c.seed || 0,
     };
   }
@@ -3271,6 +3343,9 @@ RES.GAME = (function () {
       inv: G.inv, equip: G.equip, skills: G.skills || {}, quests: G.quests, flags: G.flags,
       affinity: G.affinity, unlocked: G.unlocked, codex: G.codex, world: G.world, meta: G.meta,
       zone: G.zoneKey, x: G.player.x, y: G.player.y, lastLamp: G.lastLamp,
+      storyBeat: G.pendingStory > 0 ? G.pendingStory : 0,
+      storyNode: typeof G.flags.next_story === 'string' && own(C.DIALOGUES.story.nodes, G.flags.next_story) ? G.flags.next_story : null,
+      storyOpen: G.dialogue && G.dialogue.tree === 'story' && own(C.DIALOGUES.story.nodes, G.dialogue.node) ? G.dialogue.node : null,
       companion: G.companion ? G.companion.id : null,
       companionMode: G.companion ? G.companion.mode : 'follow',
       companionState: G.companion ? {
@@ -3353,6 +3428,15 @@ RES.GAME = (function () {
     loc.y = clamp(finiteNumber(loc.y, zentry[1]), 40, Math.max(40, zdef.h - 40));
     if (!G.unlocked.includes(loc.zone)) G.unlocked.push(loc.zone);
     loadZone(loc.zone, loc.x, loc.y, { snap: true });
+    // loadZone begins a fresh field and clears pending beats, so a Chronicle
+    // Code saved after a boss victory or inside a story card resumes there.
+    const beatNode = typeof data.storyNode === 'string' && own(C.DIALOGUES.story.nodes, data.storyNode) ? data.storyNode : null;
+    const openNode = typeof data.storyOpen === 'string' && own(C.DIALOGUES.story.nodes, data.storyOpen) ? data.storyOpen : null;
+    if (openNode) { G.pendingStory = .05; G.flags.next_story = openNode; }
+    else if (beatNode && finiteNumber(data.storyBeat, 0) > 0) {
+      G.pendingStory = clamp(finiteNumber(data.storyBeat, 2.6), .1, 10);
+      G.flags.next_story = beatNode;
+    }
     G.input.aimX = G.player.x; G.input.aimY = G.player.y - 40;
     G.aim.x = 1; G.aim.y = 0;
     G.mouseWorld.x = G.player.x; G.mouseWorld.y = G.player.y;
@@ -3484,7 +3568,7 @@ RES.GAME = (function () {
     makePlayer, applyCalling, loadZone, travel, startQuest, stageQuest, finishQuest, questTitle,
     playerAttack, playerHeavy, startDodge, setGuard, castSong, toggleLock, companionCommand,
     interact, interactTarget, openNPC, choose, advance, endDialogue, availableChoices, nodeText,
-    boughState, gustUp, noise: noiseLevel, murmur: murmurNear, campLine,
+    boughState, gustUp, noise: noiseLevel, murmur: murmurNear, campLine, canCloseDialogue,
     restAt, useGate, wake, damagePlayer, damageEnemy, killEnemy, addXp, giveItem, takeItem, hasItem,
     craft, learnSkill, equipItem, useItem, resolveSap, endGame,
     drawActors, pickupDraws, codexList, journalRecap, update, setQuestIconCache(icons) { Object.assign(E_icons, icons || {}); },

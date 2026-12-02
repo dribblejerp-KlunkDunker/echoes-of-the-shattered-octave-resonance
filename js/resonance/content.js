@@ -1594,9 +1594,21 @@ RES.CONTENT = (function () {
       hold: {
         text: 'She sings one hundred and seventy-four, and the bore takes it, and the room goes quiet in the way a room goes quiet when a huge thing stops working.\n\nThen the note begins to slip. Kaelen\'s hand is on the wire. The Factor\'s lenses are on the plate. Somewhere above, the town is humming the Root note under the Pure Note, too quietly to punish.\n\nLyra finds you across the platform and opens her mouth around the falling fifth.',
         choices: [
+          { t: 'Brace the lock with the bore-jack.', to: 'hold_brace', tag: 'calling', if: g => g.calling === 'quarry' },
+          { t: 'Cut the steam feed above the stairs.', to: 'hold_cut', tag: 'calling', if: g => g.calling === 'blade' },
           { t: 'Sing it down with her.', to: 'golems', do: g => { g.flag('sang_fifth', 1); } },
           { t: 'Keep your voice. Watch the stairs.', to: 'golems' },
         ],
+      },
+      hold_brace: {
+        text: 'You know stone, and you know a jack. The casing has a service notch under the lock, and the bore-jack from the quarry kit fits it as if it had been cut for the purpose. You set your shoulder, take the weight, and drive the pin home.\n\nThe lock grinds a quarter-turn and stops. Above, the stair buckles; the first golem will have to tear its way through its own landing to reach the ring. The second is already coming.\n\nLyra watches you do it, and does not stop singing.',
+        effect: g => { if (!g.flag('casing_braced')) { g.flag('casing_braced', 1); g.xp(60); } },
+        choices: [{ t: 'Hold the casing.', to: 'golems', tag: 'quest' }],
+      },
+      hold_cut: {
+        text: 'Your left hand finds the steam feed by feel before your eyes do: a copper line running down the wall to the stair vents. The glass at your knuckles sings once as you close your fist.\n\nYou cut it clean. Scalding white goes up the stairwell instead of into the ring. The first golem comes through the cloud with its boiler screaming, and the vent that would have shielded it is already open to the air.\n\nKaelen glances at the severed line, then at you. "That was the only one," he says. "Good."',
+        effect: g => { if (!g.flag('casing_cut')) { g.flag('casing_cut', 1); g.xp(60); } },
+        choices: [{ t: 'Hold the casing.', to: 'golems', tag: 'quest' }],
       },
       golems: {
         text: 'The coil turns the bit a quarter-tone wrong. The lock throws.\n\nFour Steam Golems come down the casing stairs at once, and the Factor\'s voice comes over the speaking-tube: "The Consortium kept four at the casing. Hold the room."\n\nKaelen puts his shoulder against the bore and his glass arm through the first one\'s chest. Two are stopped by the word <i>Enough</i>. The other two are yours.',
@@ -1605,9 +1617,21 @@ RES.CONTENT = (function () {
       pumps: {
         text: 'The bit snaps. You hear it go, a sound like a bell dropped down a well.\n\nThen, from a speaking-tube on the wall, the Governor\'s voice, small and tinny from four hundred feet above: "Sixty seconds on the reservoir gates. Anyone below, get to the cage." And then, not raised, because it has not risen in years: "Get to the cage. I\'m counting. Forty-one. Forty."\n\nTwelve men on the pumps. The cage holds eight. Four go up with Tobiah and the sisters. Eight are left.',
         choices: [
+          { t: 'Sing the eight names up the shaft.', to: 'pumps_choir', tag: 'calling', if: g => g.calling === 'cantor' },
+          { t: 'Rig the cage winch for a second trip.', to: 'pumps_winch', tag: 'calling', if: g => g.calling === 'corsair' },
           { t: 'Spend the sixty seconds on the names.', to: 'greening', tag: 'quest', do: g => { g.flag('aldric_names', 1); g.xp(80); } },
           { t: 'Get to the cage.', to: 'greening', tag: 'quest' },
         ],
+      },
+      pumps_choir: {
+        text: 'You put your voice into the speaking-tube. Not a shout: a line. The eight names of the men on the pumps, one after another, in the cadence Lyra uses for the dead.\n\nBelow, the answering clang stops. Then boots. They come up the service stair in the dark, following the only thing in the shaft that is not the water.\n\nTwelve go up. No one stays to count.',
+        effect: g => { g.flag('pump_choir', 1); g.flag('aldric_names', 1); g.xp(120); },
+        choices: [{ t: 'Follow them up.', to: 'greening', tag: 'quest' }],
+      },
+      pumps_winch: {
+        text: 'You have rigged worse winches in worse weather. The cage drum has a second purchase the Consortium never fitted a line to, and the counterweight is a crate of green-glass cores that nobody down here will miss.\n\nYou take the brake off, run the empty cage up, and bring it back for the second load. It is not a brave thing. It is a thing that works.\n\nTwelve go up. The water takes the pumps.',
+        effect: g => { g.flag('pump_winch', 1); g.flag('aldric_names', 1); g.xp(100); },
+        choices: [{ t: 'Follow them up.', to: 'greening', tag: 'quest' }],
       },
       greening: {
         text: 'The reservoir dumps forty thousand gallons into an open wound. The Root drinks it. And screams. And cracks. And begins to grow.\n\nLeaves are coming up the shaft behind you. The oaks in the town above are doubling and ringing. Oakhaven is going under in an hour. The Drift-Kestrel is at the mooring mast, and she takes children first, four to a line.',
@@ -1649,6 +1673,20 @@ RES.CONTENT = (function () {
       },
       mausoleum: {
         text: 'The bronze choir door opens on a room built to be listened to. Lyra stands inside a ring of lamps with her father\'s office in her mouth. Kaelen is at the edge of the light with the glass arm humming.\n\nOutside, the Wearer is coming through the willows, singing the office back to her in her father\'s voice.',
+        choices: [
+          { t: 'Read the office score before it arrives.', to: 'mausoleum_score', tag: 'calling', if: g => g.calling === 'archivist' },
+          { t: 'Set the lamps in a glass-fire ward.', to: 'mausoleum_ward', tag: 'calling', if: g => g.calling === 'penitent' },
+          { t: 'Stand with her.', to: null, tag: 'quest', do: g => { g.startWearer(); } },
+        ],
+      },
+      mausoleum_score: {
+        text: 'The office is cut on the lintel in the old notation, four staves and a fifth for the voice that answers. You read it the way the Office taught you to read a name: not as sound, but as a shape.\n\nThere. The second voice enters on the seventh bar, under the coda, where the Wearer will try to turn Lyra\'s own line against her. You mark the bar with chalk and put the chalk in her hand.\n\n"Keep the coda above it," you say. "It cannot take a line it has to reach up for."',
+        effect: g => { g.flag('coda_score', 1); g.xp(80); },
+        choices: [{ t: 'Stand with her.', to: null, tag: 'quest', do: g => { g.startWearer(); } }],
+      },
+      mausoleum_ward: {
+        text: 'You take the ash out of the jar and put a pinch in each lamp, the way the Flambeaux mark a threshold. The flames go from yellow to a thin, clean green.\n\nThe Wearer comes through the willows and stops at the edge of the ring. It has worn fire before. It has not worn this fire. The glass in the lamps remembers a Rite it was not supposed to survive, and it leans toward the thing in the mask.\n\nLyra does not break the coda.',
+        effect: g => { g.flag('lamps_ward', 1); g.xp(80); },
         choices: [{ t: 'Stand with her.', to: null, tag: 'quest', do: g => { g.startWearer(); } }],
       },
     },
@@ -1741,19 +1779,59 @@ RES.CONTENT = (function () {
   };
 
   const SPAWNS = [
-    { zone: 'reach', type: 'hound', pos: [1770, 2180], pack: 3, elite: false },
     { zone: 'reach', type: 'hound', pos: [980, 1260], pack: 3 },
-    { zone: 'reach', type: 'legionnaire', pos: [620, 1700], patrol: 130 },
-    { zone: 'reach', type: 'proctor', pos: [2450, 1820] },
     { zone: 'reach', type: 'mite', pos: [1500, 900], pack: 4 },
     { zone: 'reach', type: 'quiet', pos: [3230, 1320] },
     { zone: 'depot', type: 'legionnaire', pos: [980, 470], elite: true, name: 'Tamsin Reed' },
     { zone: 'depot', type: 'mite', pos: [640, 820], pack: 4 },
-    { zone: 'grove', type: 'quiet', pos: [2010, 1520] },
     { zone: 'grove', type: 'quiet', pos: [1120, 780] },
-    { zone: 'grove', type: 'hound', pos: [2460, 1980], pack: 2 },
     { zone: 'deepwoods', type: 'hound', pos: [1900, 1300], pack: 3 },
     { zone: 'mausoleum', type: 'wearer', pos: [900, 380], boss: true },
+  ];
+
+  // Named field encounters. The former solo proctor, legionnaire, hound and
+  // quiet spawns at these points are folded into packs, so the enemy mix is
+  // preserved without duplicating the same guard on the same ground. Each pack
+  // is placed around an existing landmark so the approach, the first target and
+  // the voice budget all matter. Roles are read by the command battle: a marker
+  // marks, a bell swings twice, a quiet drinks voice, and a split pack can be
+  // pulled one wing at a time.
+  const PACKS = [
+    {
+      id: 'bellbook', name: 'The Bell and the Book', zone: 'reach',
+      ask: 'target priority', hint: 'The Proctor marks a name; break the mask before the bell closes.',
+      members: [
+        { type: 'proctor', role: 'marker', pos: [2450, 1820] },
+        { type: 'legionnaire', role: 'bell', pos: [2510, 1860] },
+      ],
+    },
+    {
+      id: 'hushchoir', name: 'The Hush Choir', zone: 'grove',
+      ask: 'song timing', hint: 'The Quiets drink voice. Spend the fifth before the room goes silent.',
+      members: [
+        { type: 'quiet', pos: [2010, 1520] },
+        { type: 'quiet', pos: [1950, 1460] },
+        { type: 'hound', pos: [2070, 1570] },
+      ],
+    },
+    {
+      id: 'longstair', name: 'The Long Stair', zone: 'reach',
+      ask: 'guarding', hint: 'A bell and its shieldmate on a narrow road. Guard the first swing; a Quarry-Hand can brace both.',
+      members: [
+        { type: 'legionnaire', role: 'bell', pos: [620, 1700] },
+        { type: 'legionnaire', pos: [680, 1740] },
+      ],
+    },
+    {
+      id: 'pincer', name: 'The Greenroot Pincer', zone: 'reach',
+      ask: 'positioning', hint: 'The pack is split across the road. Approach from one wing and pull it alone.',
+      members: [
+        { type: 'hound', pos: [1600, 2140] },
+        { type: 'hound', pos: [1640, 2220] },
+        { type: 'hound', pos: [1920, 2140] },
+        { type: 'hound', pos: [1960, 2220] },
+      ],
+    },
   ];
 
   // ---------------------------------------------------------------- world anchors
@@ -2131,7 +2209,7 @@ RES.CONTENT = (function () {
   ];
 
   return {
-    CALLINGS, ITEMS, RECIPES, SKILLS, skillCost, skillReqMet, skillClosedBy, QUESTS, NPCS, CROWD, DIALOGUES: D, ENEMIES, SPAWNS,
+    CALLINGS, ITEMS, RECIPES, SKILLS, skillCost, skillReqMet, skillClosedBy, QUESTS, NPCS, CROWD, DIALOGUES: D, ENEMIES, SPAWNS, PACKS,
     ZONES, LAMPS, GATES, PICKUPS, BENCH, STONES, CRATES, SKEPS, BOUGH, SCREE, WAGON, FLEECE, BOSS_GATE,
     AEGIS, PRESS, WEAVER, TOMBS, SILK, VALVE, LIFTTANK, WEARER, SIGNS, CODEX, ENDINGS,
     CODEX_ORDER, CODEX_BEATS, JOURNAL_RECAPS,

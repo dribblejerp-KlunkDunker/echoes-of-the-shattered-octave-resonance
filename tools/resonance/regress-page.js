@@ -1852,5 +1852,267 @@
     return report.join(', ');
   }));
 
+  // ---------------------------------------------------------------- calling story + packs
+  check('story: each calling has one solution in three main-story scenes', () => {
+    const expected = {
+      blade: { node: 'hold', to: 'hold_cut' },
+      quarry: { node: 'hold', to: 'hold_brace' },
+      cantor: { node: 'pumps', to: 'pumps_choir' },
+      corsair: { node: 'pumps', to: 'pumps_winch' },
+      archivist: { node: 'mausoleum', to: 'mausoleum_score' },
+      penitent: { node: 'mausoleum', to: 'mausoleum_ward' },
+    };
+    const problems = [];
+    const scenes = new Set();
+    for (const [calling, exp] of Object.entries(expected)) {
+      clearBattle();
+      R.newGame('Story ' + calling, calling, {}, null);
+      for (const [id, node] of Object.entries(C.DIALOGUES.story.nodes)) {
+        const visible = R.availableChoices(node).filter(c => c.tag === 'calling');
+        const hit = visible.find(c => c.to === exp.to);
+        if (id === exp.node && !hit) problems.push(calling + ' cannot see ' + exp.to + ' at ' + id);
+        if (id !== exp.node && visible.length) problems.push(calling + ' sees ' + visible.map(c => c.to).join(', ') + ' at ' + id);
+      }
+      scenes.add(exp.node);
+    }
+    if (scenes.size < 3) problems.push('only ' + scenes.size + ' scenes carry a calling solution');
+    assert(problems.length === 0, problems.join('; '));
+    return Object.keys(expected).length + ' callings across ' + [...scenes].join(', ');
+  });
+
+  check('story: calling solutions set flags and reach their scenes', () => {
+    const storySolution = (calling, nodeId, to, prep) => {
+      clearBattle();
+      R.newGame('Solve ' + calling, calling, {}, null);
+      if (prep) prep();
+      openStory(nodeId);
+      const node = C.DIALOGUES.story.nodes[nodeId];
+      const index = R.availableChoices(node).findIndex(c => c.to === to);
+      assert(index >= 0, calling + ' cannot choose ' + to + ' at ' + nodeId);
+      R.choose(index);
+      return G.dialogue;
+    };
+    const standWithHer = () => {
+      const node = C.DIALOGUES.story.nodes[G.dialogue.node];
+      const index = R.availableChoices(node).findIndex(c => c.t === 'Stand with her.');
+      assert(index >= 0, 'no Stand with her choice at ' + G.dialogue.node);
+      R.choose(index);
+    };
+
+    for (const nodeId of ['hold', 'pumps', 'greening', 'mausoleum', 'heraldFinal']) {
+      openStory(nodeId);
+      assert(!R.canCloseDialogue(), nodeId + ' can be dismissed before its choice or continuation');
+      R.endDialogue();
+    }
+    openStory('part3Arrival');
+    assert(R.canCloseDialogue(), 'a terminal story card cannot be dismissed');
+    R.endDialogue();
+
+    const casing = () => R.loadZone('rootvault', C.ZONES.rootvault.entry[0], C.ZONES.rootvault.entry[1]);
+    storySolution('quarry', 'hold', 'hold_brace', casing);
+    const quarryXp = G.player.xp, quarryLevel = G.player.level;
+    openStory('hold');
+    const repeatNode = C.DIALOGUES.story.nodes.hold;
+    const repeatIndex = R.availableChoices(repeatNode).findIndex(c => c.to === 'hold_brace');
+    assert(repeatIndex >= 0, 'quarry solution disappeared on re-entry');
+    R.choose(repeatIndex);
+    assert(G.player.xp === quarryXp && G.player.level === quarryLevel, 'the casing solution granted its XP twice');
+    assert(G.flags.casing_braced === 1, 'quarry solution did not brace the casing');
+    R.choose(0);
+    assert(G.dialogue && G.dialogue.node === 'golems', 'quarry solution did not reach the golem staging node');
+    R.choose(0);
+    assert(G.battle, 'quarry solution did not start the golem battle');
+    const late = G.battle.foes.find(f => !f.boss);
+    assert(late && late.stagger === 1, 'the braced golem was not held on the stair');
+    clearBattle();
+
+    storySolution('blade', 'hold', 'hold_cut', casing);
+    assert(G.flags.casing_cut === 1, 'blade solution did not cut the feed');
+    R.choose(0);
+    assert(G.dialogue && G.dialogue.node === 'golems', 'blade solution did not reach the golem staging node');
+    R.choose(0);
+    assert(G.battle, 'blade solution did not start the golem battle');
+    const golemBattle = G.battle;
+    const golemBoss = golemBattle.foes.find(f => f.boss);
+    golemBoss.hp = golemBoss.maxHp * .6;
+    golemBattle.round = 2; golemBattle.queue = [golemBoss]; golemBattle.turn = 0;
+    golemBattle.phase = 'between'; golemBattle.t = .5; golemBattle.active = null; golemBattle.anim = null; golemBattle.pending = null;
+    pump(golemBattle, 2);
+    assert(golemBattle.bossPhase === 'steam-vented', 'the cut feed did not vent the steam phase: ' + golemBattle.bossPhase);
+    assert(!golemBoss.bossShield, 'the cut feed still left a boss shield');
+    clearBattle();
+
+    storySolution('cantor', 'pumps', 'pumps_choir');
+    assert(G.flags.pump_choir === 1 && G.flags.aldric_names === 1, 'cantor solution did not bring the pump-men home');
+    storySolution('corsair', 'pumps', 'pumps_winch');
+    assert(G.flags.pump_winch === 1 && G.flags.aldric_names === 1, 'corsair solution did not rig the second trip');
+
+    const mausoleumBattle = (calling, to) => {
+      storySolution(calling, 'mausoleum', to, () => {
+        R.loadZone('mausoleum', C.WEARER.pos[0], C.WEARER.pos[1] + 100);
+        G.flags.choir_open = 1;
+      });
+      standWithHer();
+      assert(G.battle, calling + ' solution did not start the Wearer battle');
+      return G.battle;
+    };
+    const scoreBattle = mausoleumBattle('archivist', 'mausoleum_score');
+    assert(scoreBattle.party.every(c => (c.shield || 0) >= 20), 'the marked score did not ward the line');
+    clearBattle();
+    const wardBattle = mausoleumBattle('penitent', 'mausoleum_ward');
+    const wearer = wardBattle.foes.find(f => f.boss);
+    assert(wearer && wearer.burnTurns === 3 && wearer.burnDmg === 6, 'the glass-fire lamps did not burn the Wearer');
+    clearBattle();
+
+    return 'quarry/ blade/ cantor/ corsair/ archivist/ penitent flags and battle effects reached';
+  });
+
+  check('story: queued beats survive a Chronicle Code', () => {
+    R.newGame('Reload', 'blade', {}, null);
+    R.loadZone('rootvault', C.ZONES.rootvault.entry[0], C.ZONES.rootvault.entry[1]);
+    G.flags.golems_down = 1; G.pendingStory = 2.6; G.flags.next_story = 'pumps';
+    const data = R.serialize();
+    assert(data && data.storyBeat > 2 && data.storyNode === 'pumps', 'the post-boss beat was not written');
+    assert(R.restore(data), 'restore failed for the post-boss beat');
+    assert(G.pendingStory > 0 && G.flags.next_story === 'pumps', 'the post-boss beat was cleared by loadZone');
+    for (let i = 0; i < 70 && !G.dialogue; i++) R.update(1 / 20);
+    assert(G.dialogue && G.dialogue.node === 'pumps', 'the post-boss beat did not reopen after a reload');
+    const midCard = R.serialize();
+    assert(midCard && midCard.storyOpen === 'pumps', 'an open story card was not written');
+    assert(R.restore(midCard), 'restore failed inside the story card');
+    for (let i = 0; i < 8 && !G.dialogue; i++) R.update(1 / 20);
+    assert(G.dialogue && G.dialogue.node === 'pumps', 'a mid-card reload lost the card');
+    R.endDialogue();
+    clearBattle();
+    return 'post-boss and mid-card reloads resume the pumps scene';
+  });
+
+  check('encounters: four field packs cover the tactical questions', () => {
+    const problems = [];
+    const asks = new Set();
+    for (const pack of C.PACKS || []) {
+      asks.add(pack.ask);
+      if (!C.ZONES[pack.zone]) problems.push(pack.id + ' has no zone');
+      if (!pack.hint) problems.push(pack.id + ' has no hint');
+      if (!pack.members || pack.members.length < 2) problems.push(pack.id + ' has fewer than two members');
+      for (const member of pack.members || []) {
+        if (!C.ENEMIES[member.type]) problems.push(pack.id + ' has unknown enemy ' + member.type);
+        if (!C.ZONES[pack.zone] || !inBounds(C.ZONES[pack.zone], member.pos)) problems.push(pack.id + ' member out of bounds');
+      }
+    }
+    for (const ask of ['guarding', 'positioning', 'song timing', 'target priority']) {
+      if (!asks.has(ask)) problems.push('no pack asks for ' + ask);
+    }
+    assert(problems.length === 0, problems.join('; '));
+
+    clearBattle();
+    R.newGame('Packs', 'blade', {}, null);
+    R.loadZone('reach', C.ZONES.reach.entry[0], C.ZONES.reach.entry[1]);
+    const count = id => G.enemies.filter(e => e.packId === id).length;
+    assert(count('bellbook') === 2, 'bellbook spawned ' + count('bellbook') + ' members');
+    assert(count('longstair') === 2, 'longstair spawned ' + count('longstair') + ' members');
+    assert(count('pincer') === 4, 'pincer spawned ' + count('pincer') + ' members');
+    assert(G.enemies.some(e => e.packRole === 'marker'), 'no marker spawned');
+
+    // Approach one wing at runtime: contact should pull only that wing, not all four.
+    const pincerPack = C.PACKS.find(p => p.id === 'pincer');
+    G.enemies = G.enemies.filter(e => e.packId === 'pincer');
+    G.player.x = pincerPack.members[0].pos[0]; G.player.y = pincerPack.members[0].pos[1];
+    G.encounterCd = 0; G.mode = 'play';
+    for (const e of G.enemies) { e.state = 'chase'; e.cd = 0; }
+    R.update(1 / 60);
+    assert(G.battle, 'the pincer wing never opened a battle');
+    assert(G.battle.foes.length === 2, 'the pincer pulled ' + G.battle.foes.length + ' of 4 hounds from one wing');
+    clearBattle();
+
+    R.loadZone('grove', C.ZONES.grove.entry[0], C.ZONES.grove.entry[1]);
+    assert(G.enemies.filter(e => e.packId === 'hushchoir').length === 3, 'hushchoir did not spawn in the grove');
+
+    let wingGap = Infinity;
+    for (const a of pincerPack.members.slice(0, 2)) {
+      for (const b of pincerPack.members.slice(2)) wingGap = Math.min(wingGap, Math.hypot(a.pos[0] - b.pos[0], a.pos[1] - b.pos[1]));
+    }
+    assert(wingGap > 230, 'pincer wings are only ' + Math.round(wingGap) + ' apart; no positioning choice');
+    clearBattle();
+    return '4 packs, 11 members; one wing pulls 2; wings ' + Math.round(wingGap) + ' apart';
+  });
+
+  check('encounters: pack roles change the battle line', () => pinned(() => {
+    const packFoe = (packId, type, role, seed) => {
+      const d = C.ENEMIES[type];
+      return { type, hp: d.hp, maxHp: d.hp, name: d.name, scale: 1, seed, alive: true, dead: false, packId, packRole: role || '' };
+    };
+    const startPack = (packId, members, calling) => {
+      clearBattle();
+      R.newGame('Pack ' + packId, calling || 'blade', {}, null);
+      clearBattle();
+      R.startBattle(members.map((m, i) => packFoe(packId, m[0], m[1], i)), {});
+      assert(G.battle, 'battle did not start for ' + packId);
+      return G.battle;
+    };
+    const forceTurn = (b, foe) => {
+      b.round = 2; b.queue = [foe]; b.turn = 0; b.phase = 'between'; b.t = .5;
+      b.active = null; b.anim = null; b.pending = null;
+      pump(b, 2.2);
+    };
+
+    const markedBattle = startPack('bellbook', [['proctor', 'marker'], ['legionnaire', 'bell']]);
+    assert(markedBattle.pack && markedBattle.pack.ask === 'target priority', 'bellbook lost its tactical identity');
+    const markedPlayer = markedBattle.party.find(c => c.isPlayer);
+    markedPlayer.hp = markedPlayer.maxHp = 500;
+    forceTurn(markedBattle, markedBattle.foes.find(f => f.packRole === 'marker'));
+    assert(markedPlayer.marked > 0, 'the Proctor never marked a name');
+    clearBattle();
+
+    const houndLoss = marked => {
+      const b = startPack('plain', [['hound', '']]);
+      const p = b.party.find(c => c.isPlayer);
+      p.hp = p.maxHp = 500; p.def = 0; p.ward = 0; p.guard = 0; p.shield = 0; p.marked = marked ? 2 : 0;
+      forceTurn(b, b.foes[0]);
+      return 500 - p.hp;
+    };
+    const unmarkedLoss = houndLoss(false), markedLoss = houndLoss(true);
+    assert(markedLoss > unmarkedLoss * 1.15, 'marked damage ' + markedLoss + ' vs unmarked ' + unmarkedLoss + ' did not reach +25%');
+
+    const bellBattle = startPack('bellbook', [['proctor', 'marker'], ['legionnaire', 'bell']]);
+    const bellPlayer = bellBattle.party.find(c => c.isPlayer);
+    bellPlayer.hp = bellPlayer.maxHp = 500; bellPlayer.def = 0;
+    forceTurn(bellBattle, bellBattle.foes.find(f => f.packRole === 'bell'));
+    assert(bellPlayer.hp < 500, 'the bell never landed');
+    assert(bellBattle.log.some(l => l.includes('comes back around')), 'the bell did not swing twice');
+    clearBattle();
+
+    const guardBattle = startPack('longstair', [['legionnaire', 'bell'], ['legionnaire', '']], 'quarry');
+    const guardPlayer = guardBattle.party.find(c => c.isPlayer);
+    guardBattle.active = guardPlayer; guardBattle.phase = 'command';
+    R.battleCommand('guard');
+    assert(guardBattle.anim && guardBattle.anim.action.kind === 'guard', 'the real guard command did not start');
+    for (let i = 0; i < 20 && !guardPlayer.guard; i++) R.update(1 / 20);
+    assert(guardPlayer.guard === 2, 'the Quarry guard command did not set two charges');
+    clearBattle();
+
+    const bellLoss = guarded => {
+      const b = startPack('longstair', [['legionnaire', 'bell'], ['legionnaire', '']], 'quarry');
+      const p = b.party.find(c => c.isPlayer);
+      p.hp = p.maxHp; p.def = 0; p.ward = 0; p.shield = 0; p.guard = guarded ? 2 : 0;
+      const before = p.hp;
+      forceTurn(b, b.foes[0]);
+      return before - p.hp;
+    };
+    const openBell = bellLoss(false), guardedBell = bellLoss(true);
+    assert(guardedBell < openBell, 'two-charge guard took ' + guardedBell + ' vs ' + openBell + ' unguarded');
+    clearBattle();
+
+    const hushBattle = startPack('hushchoir', [['quiet', ''], ['quiet', ''], ['hound', '']]);
+    assert(hushBattle.pack && hushBattle.pack.ask === 'song timing', 'hushchoir lost its tactical identity');
+    const hushPlayer = hushBattle.party.find(c => c.isPlayer);
+    hushPlayer.voice = hushPlayer.maxVoice = 50;
+    forceTurn(hushBattle, hushBattle.foes.find(f => f.type === 'quiet'));
+    assert(hushPlayer.voice < 50, 'the Quiet did not take voice');
+    clearBattle();
+
+    return 'marker marks; marked hit ' + unmarkedLoss + ' -> ' + markedLoss + '; bell ' + openBell + ' -> ' + guardedBell + ' guarded; Quiet drains ' + (50 - hushPlayer.voice) + ' voice';
+  }));
+
   return { ok: checks.every(c => c.ok), checks };
 })()

@@ -474,7 +474,7 @@ Fixes, with no damage numbers tuned:
 - **Encounter simulation:** the harness runs the shared 3-hound level-1 fight for all six callings. With the fixed policy the results are Blade W6 72 HP, Cantor L4 0 HP, Corsair W6 56 HP, Clerk L3 0 HP, Penitent W4 123 HP, Quarry W4 131 HP. These are contract measurements, not a balance verdict; the two losses are consistent with the audit's low-HP, low-mitigation warning.
 - **Harness at the M3.2 close:** 35/35 checks passed. The new field tests exposed a latent `const dt` reassignment in the hitstop path that would throw on the first field hit; it is now `let dt`.
 
-Still open: calling-specific story solutions in at least three main-story scenes, encounter packs, a difficulty option, and a boss retry path. No damage tuning has been done.
+Still open after M3.5: calling-specific story solutions in at least three main-story scenes, encounter packs, a difficulty option, and a boss retry path. M3.6 closes the first two; the difficulty option and boss retry path remain. No damage tuning has been done.
 
 ### M3.3 — Song-path completion
 
@@ -505,9 +505,20 @@ Still open: calling-specific story solutions in at least three main-story scenes
 - **Optimization.** The renderer reuses draw wrappers, the view object, the shaft gradient, the smoke sprite and its draw array; the battle panel now skips rebuilding when its round/order/party/boss/log signature is unchanged. In the same browser sample, idle command-battle DOM mutations fell from 52 to 1 over 3 s and Oakhaven per-frame gradient objects fell from 123 to 109. Oakhaven's software-canvas frame rate stayed at about 41 FPS before and after, so the gain is fewer allocations and DOM writes, not a higher software-canvas cap.
 - **Browser check.** Field wheel and cast, left click light, hold-heavy, right-click guard, touch guard and touch strike, and Tab lock-on all passed in the full browser. The desktop wheel and portrait 320×480, 360×540 and 360×640 touch geometry were inspected; the wheel sits above the touch bar, keeps the Songs button reachable, and hides the other touch buttons under the open wheel.
 
+### M3.6 — Calling identity, story half
+
+**Complete.** Six calling-specific solutions now appear in three main-story scenes, and four named field packs ask different tactical questions. No zone, dependency or external art was added.
+
+- **The casing:** the Glass-Hand cuts the steam feed, so the golems' 65% steam phase becomes an open vent with no boss shield; the Quarry-Hand braces the lock, and one golem loses its first turn. Both are visible only to that calling at the falling-fifth choice.
+- **The pumps:** the Cantor sings the eight remaining pump-men up the shaft and the Corsair rigs the cage for a second trip, bringing all twelve out instead of eight. Both choices set `aldric_names` and a distinct ending remembrance.
+- **The mausoleum:** the Catalogue Clerk reads the office score and starts the Wearer fight with a 20-point shield on the line; the Penitent sets the lamps in glass-fire and starts the Wearer burning for 3 rounds at 6. Both choices appear before "Stand with her."
+- **Encounter packs:** *The Bell and the Book* (Proctor marks a name for +25% damage taken; kill it first), *The Long Stair* (a bell Legionnaire swings twice on alternating rounds while a shieldmate holds the road; guard the first swing, and only a Quarry-Hand can brace both), *The Hush Choir* (two Quiets drain 12 voice each; sing before the room goes silent), and *The Greenroot Pincer* (two hound wings 291 px apart; approach one wing to pull it alone). The pack name and hint enter the battle log.
+- **Story-scene safety:** Leave and Escape refuse to close a story card that still has a choice or continuation, so the new middle scenes cannot strand the chronicle; terminal cards still close. The casing solutions grant their 60 XP once, so re-opening the gate cannot farm them. Regression covers both paths.
+- **Harness.** 74/74 checks pass. Five new checks cover the six calling choices and their flags/effects, the four-pack tactic set and spawn counts, the marker, double-bell and Quiet mechanics, the story close guard and one-shot casing XP, and post-boss/mid-card reloads. The content validator now checks pack ids, zones, members, bounds and the four tactical questions.
+
 ### Next packet
 
-**Calling identity, story half.** Add calling-specific solutions in at least three main-story scenes, then encounter packs that ask for guarding, positioning, song timing, or target priority; no new zones, dependencies, or external art.
+**Difficulty and boss retry.** Add Story / Standard / Hard with tested numbers and a no-reload defeat/retry path at every boss; no new zones, dependencies, or external art.
 
 ## Definition-of-done status
 
