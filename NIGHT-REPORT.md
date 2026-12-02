@@ -2,13 +2,13 @@
 
 **Session:** 29 November 2026, overnight builder
 **Worktree:** `fresh-clone-final`
-**Scope:** Night One packets 0–9; Night Two M2.1–M2.5 and close-out; M3 baseline combat audit, M3.1 contract repair and the M3.2 owed-contract completion. The overnight build made no commit, push, merge, deploy, reset, clean, checkout, or pull request; the M3 close-out was committed on the feature branch and merged into local main afterwards, with no push or deployment.
+**Scope:** Night One packets 0–9; Night Two M2.1–M2.5 and close-out; M3 baseline combat audit, M3.1 contract repair, M3.2 owed-contract completion and the later M3.3–M3.7 passes. The overnight build made no commit, push, merge, deploy, reset, clean, checkout, or pull request; the M3 close-out was committed on the feature branch and merged into local main afterwards, with no push or deployment.
 
 ## Result
 
 - Night One packets completed: **0, 1, 2, 3, 4, 5, 6 (measurement only), 7, 8 (transport/pack/reconnect), 9**.
 - Night Two packets completed: **M2.1, M2.2, M2.3, M2.4, M2.5, close-out**.
-- M3 baseline audit, M3.1 contract repair and the M3.2 owed-contract completion are recorded; no damage numbers were tuned. The audit and repair record are in [`M3-COMBAT-AUDIT.md`](M3-COMBAT-AUDIT.md).
+- M3 baseline audit, M3.1 contract repair, M3.2 owed-contract completion and the M3.3–M3.7 passes are recorded; no damage numbers were tuned. The audit and repair record are in [`M3-COMBAT-AUDIT.md`](M3-COMBAT-AUDIT.md).
 - Packet 8’s guest-side battle control was the open co-op gap. The follow-up section below implements it and records a passing two-tab host/guest smoke test.
 - Packet 6 found the 100% render-scale cost but **did not produce a new optimization**; the existing opt-in adaptive path was measured instead.
 - Release candidate ready: **no**. Book One is finishable and the code/content checks pass, and co-op guest battle control is now verified; 100% render scale remains below 60 FPS on the cloud software canvas.
@@ -474,7 +474,7 @@ Fixes, with no damage numbers tuned:
 - **Encounter simulation:** the harness runs the shared 3-hound level-1 fight for all six callings. With the fixed policy the results are Blade W6 72 HP, Cantor L4 0 HP, Corsair W6 56 HP, Clerk L3 0 HP, Penitent W4 123 HP, Quarry W4 131 HP. These are contract measurements, not a balance verdict; the two losses are consistent with the audit's low-HP, low-mitigation warning.
 - **Harness at the M3.2 close:** 35/35 checks passed. The new field tests exposed a latent `const dt` reassignment in the hitstop path that would throw on the first field hit; it is now `let dt`.
 
-Still open after M3.5: calling-specific story solutions in at least three main-story scenes, encounter packs, a difficulty option, and a boss retry path. M3.6 closes the first two; the difficulty option and boss retry path remain. No damage tuning has been done.
+Still open after M3.5: calling-specific story solutions in at least three main-story scenes, encounter packs, a difficulty option, and a boss retry path. M3.6 closes the first two; M3.7 closes the difficulty option and every-boss retry. No damage tuning has been done.
 
 ### M3.3 — Song-path completion
 
@@ -514,11 +514,19 @@ Still open after M3.5: calling-specific story solutions in at least three main-s
 - **The mausoleum:** the Catalogue Clerk reads the office score and starts the Wearer fight with a 20-point shield on the line; the Penitent sets the lamps in glass-fire and starts the Wearer burning for 3 rounds at 6. Both choices appear before "Stand with her."
 - **Encounter packs:** *The Bell and the Book* (Proctor marks a name for +25% damage taken; kill it first), *The Long Stair* (a bell Legionnaire swings twice on alternating rounds while a shieldmate holds the road; guard the first swing, and only a Quarry-Hand can brace both), *The Hush Choir* (two Quiets drain 12 voice each; sing before the room goes silent), and *The Greenroot Pincer* (two hound wings 291 px apart; approach one wing to pull it alone). The pack name and hint enter the battle log.
 - **Story-scene safety:** Leave and Escape refuse to close a story card that still has a choice or continuation, so the new middle scenes cannot strand the chronicle; terminal cards still close. The casing solutions grant their 60 XP once, so re-opening the gate cannot farm them. Regression covers both paths.
-- **Harness.** 74/74 checks pass. Five new checks cover the six calling choices and their flags/effects, the four-pack tactic set and spawn counts, the marker, double-bell and Quiet mechanics, the story close guard and one-shot casing XP, and post-boss/mid-card reloads. The content validator now checks pack ids, zones, members, bounds and the four tactical questions.
+- **Harness.** 74/74 checks passed at that close. Five new checks cover the six calling choices and their flags/effects, the four-pack tactic set and spawn counts, the marker, double-bell and Quiet mechanics, the story close guard and one-shot casing XP, and post-boss/mid-card reloads. The content validator now checks pack ids, zones, members, bounds and the four tactical questions.
+
+### M3.7 — Difficulty and every-boss retry
+
+**Complete.** M3's last two open contracts are now in, with no new zones, dependencies, or external art. No base damage number was tuned.
+
+- **Difficulty:** Story, Standard and Hard are selectable in Options and stored with the device options, the chronicle save and the Chronicle Code. The authored matrix is Story enemy HP/damage ×0.8/×0.75 and boss HP/damage ×0.85/×0.8; Standard ×1; Hard enemy ×1.25/×1.2 and boss ×1.2/×1.25. Ordinary enemy and boss HP is set at spawn; damage is applied at contact; a setting changed while a room is already on screen is carried into the next contact rather than leaving that fight on the old numbers.
+- **Retry:** A defeated boss stores its encounter group, boss kind and Lyra ally state. Both the battle result and the death screen offer a retry. The retry resets the same world enemies to their authored pools, restores the player's HP/voice/stamina and the companion, and starts the identical encounter without reloading the page. Non-boss defeats keep the old 1.7-second fall; a boss holds the result for 4.2 seconds, then the death screen keeps the retry available. Unbroken does not consume a boss party wipe into a field revive; resting at a lamp clears any stored retry.
+- **Harness:** 76/76 checks pass. The difficulty check drives all three settings against a hound and all four boss starts, pinning ordinary HP/damage, boss HP/damage and the Steam Golems minion, then pins field damage at all three settings, a change made after a room spawned, and a Chronicle Code roundtrip. The retry check drives Aegis, the Steam Golems, the Weaver and the Wearer through defeat, the death transition and a fresh battle against the same world boss. The UI menu and death button are wired but were not pixel-reviewed in a browser; the Node harness covers the gameplay states and the UI methods exist.
 
 ### Next packet
 
-**Difficulty and boss retry.** Add Story / Standard / Hard with tested numbers and a no-reload defeat/retry path at every boss; no new zones, dependencies, or external art.
+**M3 exit gate — damage tuning and the human balance pass.** Review the tested difficulty and retry matrix, tune damage without changing the calling or difficulty contracts, and record M3's exit gate. No new zones, dependencies, or external art.
 
 ## Definition-of-done status
 

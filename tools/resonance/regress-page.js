@@ -918,6 +918,186 @@
     return fought.join(' / ') + ' at level 1';
   });
 
+  check('difficulty: Story, Standard and Hard scale enemy and boss numbers', () => {
+    const wipe = () => {
+      G.battle = null; G.boss = null; G.bossActive = false; G.bossBar = false; G.bossRetry = null;
+      G.enemies.length = 0; G.mode = 'play';
+      try { UI.battleEnd(); UI.cinema(false); } catch (err) { /* renderer cleanup is optional */ }
+    };
+    const hound = () => ({ type: 'hound', hp: 70, maxHp: 70, name: 'Cacophony Hound', scale: 1, seed: 0, alive: true, dead: false });
+    const houndStats = diff => {
+      wipe(); R.setDifficulty(diff); R.newGame('Diff ' + diff, 'blade', {}, null);
+      R.loadZone('reach', C.ZONES.reach.entry[0], C.ZONES.reach.entry[1]);
+      const worldHound = G.enemies.find(e => e.type === 'hound');
+      assert(worldHound, diff + ' did not load a hound');
+      wipe(); R.startBattle([hound()], {});
+      assert(G.battle && G.battle.foes[0], diff + ' did not start a hound battle');
+      return { hp: worldHound.maxHp, atk: G.battle.foes[0].atk };
+    };
+    const bossPools = [
+      { id: 'aegis', zone: 'grove', start: 'startAegis', hp: [476, 560, 672], atk: [26, 33, 41] },
+      { id: 'golems', zone: 'rootvault', start: 'startGolems', hp: [527, 620, 744], atk: [26, 33, 41], minion: [192, 240, 300] },
+      { id: 'weaver', zone: 'grove', start: 'startWeaver', hp: [595, 700, 840], atk: [30, 38, 47] },
+      { id: 'wearer', zone: 'mausoleum', start: 'startWearer', hp: [748, 880, 1056], atk: [30, 38, 47] },
+    ];
+    const diffs = ['story', 'standard', 'hard'];
+    const houndExpected = { hp: [56, 70, 88], atk: [8, 11, 13] };
+    const seen = [];
+    for (let i = 0; i < diffs.length; i++) {
+      const h = houndStats(diffs[i]);
+      eq([h.hp, h.atk], [houndExpected.hp[i], houndExpected.atk[i]], diffs[i] + ' hound numbers');
+      seen.push(diffs[i] + ' hound ' + h.hp + '/' + h.atk);
+      for (const boss of bossPools) {
+        wipe(); R.setDifficulty(diffs[i]); R.newGame('Boss ' + diffs[i], 'blade', {}, null);
+        const zone = C.ZONES[boss.zone];
+        R.loadZone(boss.zone, zone.entry[0], zone.entry[1]);
+        R.g[boss.start]();
+        const battle = G.battle;
+        assert(battle && battle.boss, diffs[i] + ' ' + boss.id + ' did not start');
+        const foe = battle.foes.find(f => f.boss);
+        assert(foe, diffs[i] + ' ' + boss.id + ' has no boss foe');
+        eq(foe.maxHp, boss.hp[i], diffs[i] + ' ' + boss.id + ' boss HP');
+        eq(foe.atk, boss.atk[i], diffs[i] + ' ' + boss.id + ' boss damage');
+        if (boss.minion) {
+          const minion = battle.foes.find(f => !f.boss && f.type === 'golem');
+          assert(minion, diffs[i] + ' Steam Golems minion missing');
+          eq(minion.maxHp, boss.minion[i], diffs[i] + ' Steam Golems minion HP');
+        }
+        seen.push(diffs[i] + ' ' + boss.id + ' ' + foe.maxHp + '/' + foe.atk);
+      }
+    }
+    // A setting changed after a room is already on screen must reach the next
+    // contact, not leave that enemy at the old pool.
+    wipe(); R.setDifficulty('standard'); R.newGame('Diff changed', 'blade', {}, null);
+    R.loadZone('reach', C.ZONES.reach.entry[0], C.ZONES.reach.entry[1]);
+    const laterHound = G.enemies.find(e => e.type === 'hound');
+    assert(laterHound, 'changed-difficulty hound did not load');
+    R.setDifficulty('hard'); R.startBattle([laterHound], {});
+    assert(G.battle && G.battle.foes[0].maxHp === 88 && G.battle.foes[0].atk === 13,
+      'hard change did not reach the already-spawned hound: ' + (G.battle && G.battle.foes[0].maxHp) + '/' + (G.battle && G.battle.foes[0].atk));
+    seen.push('changed before contact ' + G.battle.foes[0].maxHp + '/' + G.battle.foes[0].atk);
+
+    const fieldLoss = (diff, boss) => {
+      wipe(); R.setDifficulty(diff); R.newGame('Field ' + diff, 'blade', {}, null);
+      const p = G.player; p.hp = p.maxHp = 1000; p.ward = 0; p.shield = 0; p.guarding = false; p.dodging = 0;
+      const before = p.hp;
+      R.damagePlayer(100, { source: { kind: 'enemy', type: 'hound', boss: !!boss } });
+      return before - p.hp;
+    };
+    const storyField = fieldLoss('story', false), standardField = fieldLoss('standard', false), hardField = fieldLoss('hard', false);
+    const storyBossField = fieldLoss('story', true), standardBossField = fieldLoss('standard', true), hardBossField = fieldLoss('hard', true);
+    assert(storyField < standardField && standardField < hardField, 'field enemy damage did not rise with difficulty');
+    assert(storyBossField < standardBossField && standardBossField < hardBossField, 'field boss damage did not rise with difficulty');
+    assert(Math.abs(storyField / standardField - .75) < .02, 'Story field hit was not about 75% of Standard');
+    assert(Math.abs(hardField / standardField - 1.2) < .02, 'Hard field hit was not about 120% of Standard');
+    assert(Math.abs(storyBossField / standardBossField - .8) < .02, 'Story boss field hit was not about 80% of Standard');
+    assert(Math.abs(hardBossField / standardBossField - 1.25) < .02, 'Hard boss field hit was not about 125% of Standard');
+    seen.push('field ' + storyField + '/' + standardField + '/' + hardField + ' boss ' + storyBossField + '/' + standardBossField + '/' + hardBossField);
+
+    wipe(); R.setDifficulty('hard'); R.newGame('DiffCode', 'blade', {}, null);
+    const code = R.exportCode();
+    assert(code, 'difficulty chronicle did not export');
+    R.setDifficulty('story');
+    assert(R.importCode(code), 'difficulty chronicle did not import');
+    eq(G.difficulty, 'hard', 'Chronicle Code difficulty');
+    seen.push('code kept hard');
+
+    assert(R.setDifficulty('invented') === 'standard', 'unknown difficulty did not fall back to standard');
+    R.setDifficulty('standard'); wipe();
+    return seen.join('; ');
+  });
+
+  check('boss: every boss can be retried in place without a reload', () => {
+    const bosses = [
+      { name: 'Aegis Sentinel', zone: 'grove', start: 'startAegis' },
+      { name: 'Steam Golems', zone: 'rootvault', start: 'startGolems' },
+      { name: 'Phantom Weaver', zone: 'grove', start: 'startWeaver' },
+      { name: 'The Wearer', zone: 'mausoleum', start: 'startWearer' },
+    ];
+    const wipe = () => {
+      G.battle = null; G.boss = null; G.bossActive = false; G.bossBar = false; G.bossRetry = null;
+      G.enemies.length = 0; G.mode = 'play';
+      try { UI.battleEnd(); UI.cinema(false); } catch (err) { /* renderer cleanup is optional */ }
+    };
+    const results = [];
+    for (const boss of bosses) {
+      wipe();
+      R.setDifficulty('standard');
+      R.newGame('Retry ' + boss.start, 'blade', {}, null);
+      const zone = C.ZONES[boss.zone];
+      R.loadZone(boss.zone, zone.entry[0], zone.entry[1]);
+      if (boss.start === 'startGolems') G.flags.casing_braced = 1;
+      if (boss.start === 'startWearer') { G.flags.coda_score = 1; G.flags.lamps_ward = 1; }
+      R.g[boss.start]();
+      const first = G.battle;
+      const oldBattle = first;
+      assert(first && first.boss, boss.name + ' did not open a boss battle');
+      const firstFoe = first.foes.find(f => f.boss);
+      const worldRef = firstFoe && firstFoe.worldRef;
+      assert(worldRef, boss.name + ' battle has no world reference');
+      if (boss.start === 'startGolems') {
+        const late = first.foes.find(f => !f.boss);
+        assert(late && late.stagger === 1, boss.name + ' initial braced opening is missing');
+      }
+      if (boss.start === 'startWearer') {
+        assert(first.party.every(c => (c.shield || 0) >= 20), boss.name + ' initial coda ward is missing');
+        assert(firstFoe.burnTurns === 3 && firstFoe.burnDmg === 6, boss.name + ' initial lamp burn is missing');
+      }
+      const player = first.party.find(c => c.isPlayer);
+      assert(player, boss.name + ' battle has no player');
+      G.player.hp = 1; G.player.voice = 0;
+      player.hp = 1;
+      R.battleDefeat(first);
+      assert(first.phase === 'defeat', boss.name + ' did not enter defeat');
+      assert(R.canRetryBoss(), boss.name + ' did not offer a retry');
+      assert(G.bossRetry && G.bossRetry.group.includes(worldRef), boss.name + ' retry lost the world boss');
+      for (let i = 0; i < 90 && G.mode === 'battle'; i++) R.update(.1);
+      assert(G.mode === 'dead' && G.player.dead, boss.name + ' did not reach the death screen');
+      assert(R.retryBoss(), boss.name + ' retry refused');
+      assert(G.battle && G.battle !== oldBattle, boss.name + ' did not open a fresh battle');
+      assert(G.mode === 'battle' && !R.canRetryBoss(), boss.name + ' retry did not become the live fight');
+      const foe = G.battle.foes.find(f => f.boss);
+      assert(foe && foe.worldRef === worldRef, boss.name + ' retry used a different boss');
+      eq([foe.hp, foe.maxHp], [worldRef.maxHp, worldRef.maxHp], boss.name + ' retry boss pool');
+      if (boss.start === 'startGolems') {
+        const late = G.battle.foes.find(f => !f.boss);
+        assert(late && late.stagger === 1, boss.name + ' retry lost the braced opening');
+      }
+      if (boss.start === 'startWearer') {
+        assert(G.battle.party.every(c => (c.shield || 0) >= 20), boss.name + ' retry lost the coda ward');
+        assert(foe.burnTurns === 3 && foe.burnDmg === 6, boss.name + ' retry lost the lamp burn');
+      }
+      const freshPlayer = G.battle.party.find(c => c.isPlayer);
+      assert(freshPlayer && freshPlayer.hp === freshPlayer.maxHp, boss.name + ' retry did not heal the player');
+      assert(G.player.hp === G.player.maxHp && G.player.voice === G.player.maxVoice, boss.name + ' retry did not restore the chronicle body');
+      results.push(boss.name + ' ' + G.battle.foes.length + ' foes');
+    }
+    // A boss wipe keeps the retry instead of letting field Unbroken revive the
+    // player. Resting at a lamp clears both the offer and the boss overlay.
+    wipe();
+    R.setDifficulty('standard');
+    R.newGame('UnbrokenRetry', 'blade', {}, null);
+    R.loadZone('rootvault', C.ZONES.rootvault.entry[0], C.ZONES.rootvault.entry[1]);
+    G.skills.b_unbroken = 1; G.player.usedUnbroken = 0;
+    R.g.startGolems();
+    assert(G.battle && G.battle.boss, 'Unbroken scenario did not start a boss');
+    R.battleDefeat(G.battle);
+    for (let i = 0; i < 90 && G.mode === 'battle'; i++) R.update(.1);
+    assert(G.player.dead && R.canRetryBoss(), 'boss defeat let Unbroken replace the retry path');
+    assert(R.retryBoss(), 'boss retry failed after Unbroken was available');
+    wipe();
+    G.bossRetry = { group: [{ boss: true }], bossKind: 'golems', zone: G.zoneKey };
+    assert(R.canRetryBoss(), 'rest scenario did not arm the retry');
+    const lamp = C.ZONES.rootvault.lamp;
+    R.restAt({ x: lamp[0], y: lamp[1] });
+    assert(!R.canRetryBoss() && G.bossRetry === null, 'rest left a boss retry armed');
+    assert(!G.bossActive && !G.bossBar && G.boss === null, 'rest left the boss overlay state behind');
+    results.push('boss retry beats field Unbroken; rest clears retry and overlay');
+    wipe();
+    assert(!R.canRetryBoss(), 'retry outlived the boss rooms');
+    return results.join('; ');
+  });
+
   // ---------------------------------------------------------------- battle moves
   // Deterministic command-battle checks. They drive the real API instead of the
   // renderer: start a battle, hand the player their turn, pick a command, then

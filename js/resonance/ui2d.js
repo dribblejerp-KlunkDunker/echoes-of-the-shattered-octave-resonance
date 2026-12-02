@@ -15,6 +15,7 @@ RES.UI = (function () {
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const pct = (a, b) => clamp(b ? a / b * 100 : 0, 0, 100);
+  const difficultyIds = () => (RES.GAME && RES.GAME.difficultyIds ? RES.GAME.difficultyIds() : ['story', 'standard', 'hard']);
 
   let el = {}, sel = { calling: 'blade', cloak: null, item: null, recipe: 'r_tonic', tab: 'character', mapZone: null, battleTargetKind: null };
   let opts = loadOptions();
@@ -31,7 +32,7 @@ RES.UI = (function () {
   // ---------------------------------------------------------------- options
   function loadOptions() {
     const prefersReduced = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const base = { music: .32, sfx: .42, mute: false, musicOn: true, bloom: true, weather: true, grain: true, scale: 1, auto: false, textScale: 1, reducedMotion: prefersReduced };
+    const base = { music: .32, sfx: .42, mute: false, musicOn: true, bloom: true, weather: true, grain: true, scale: 1, auto: false, textScale: 1, reducedMotion: prefersReduced, difficulty: 'standard' };
     let stored = null;
     try { stored = JSON.parse(localStorage.getItem('octave.resonance.opts') || '{}'); } catch (e) { stored = null; }
     if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return base;
@@ -54,10 +55,22 @@ RES.UI = (function () {
       autoOptIn: stored.autoOptIn === true,
       textScale: num(stored.textScale, 1, .8, 1.4),
       reducedMotion: stored.reducedMotion === true || prefersReduced,
+      difficulty: difficultyIds().includes(stored.difficulty) ? stored.difficulty : 'standard',
     };
     return out;
   }
   function saveOptions() { try { localStorage.setItem('octave.resonance.opts', JSON.stringify(opts)); } catch (e) { /* no storage */ } }
+  // G.difficulty owns the active run. The device option mirrors the last chosen
+  // setting; loading or importing a chronicle syncs it back so changing an
+  // unrelated sound/light setting cannot rewrite the run.
+  function syncDifficultyOption() {
+    if (!RES.GAME || typeof RES.GAME.difficulty !== 'function') return;
+    const current = RES.GAME.difficulty();
+    if (current && difficultyIds().includes(current) && opts.difficulty !== current) {
+      opts.difficulty = current;
+      saveOptions();
+    }
+  }
   function applyOptions() {
     try {
       E.audio.setMuted(opts.mute);
@@ -90,7 +103,7 @@ RES.UI = (function () {
       areaName: $('area-name'), areaSub: $('area-sub'), toasts: $('toasts'), vite: $('vitals'),
       npcPortrait: $('dlg-img'), dlgName: $('dlg-name'), dlgRole: $('dlg-role'), dlgText: $('dlg-text'),
       dlgChoices: $('dlg-choices'), dlgHint: $('dlg-hint'), dlgAffinity: $('dlg-affinity'),
-      menuMain: $('menu-main'), menuRail: $('menu-rail'), deathTitle: $('death-title'), deathText: $('death-text'),
+      menuMain: $('menu-main'), menuRail: $('menu-rail'), deathTitle: $('death-title'), deathText: $('death-text'), btnBossRetry: $('btn-boss-retry'),
       endKicker: $('end-kicker'), endTitle: $('end-title'), endText: $('end-text'), endStats: $('end-stats'),
       compassTape: $('compass-tape'), compassMarks: $('compass-marks'), compassPlace: $('compass-place'),
       narrowNeedle: $('narrow-needle'), portraitMini: $('portrait-mini'), hpFill: $('hp-fill'), hpDelay: $('hp-delay'),
@@ -244,6 +257,7 @@ RES.UI = (function () {
   function beginChronicle() {
     const nameEl = $('hero-name');
     const name = (nameEl && nameEl.value || 'Wren').trim().slice(0, 18) || 'Wren';
+    if (RES.GAME.setDifficulty) RES.GAME.setDifficulty(opts.difficulty);
     RES.GAME.newGame(name, sel.calling, creationLook(sel.calling), sel.cloak);
     startPlay();
     E.audio.init(); E.audio.banner();
@@ -251,6 +265,7 @@ RES.UI = (function () {
 
   function continueChronicle() {
     if (!RES.GAME.load || !RES.GAME.load()) { toast('No chronicle to continue.', 'bad'); return; }
+    syncDifficultyOption();
     if (G.mode === 'title') G.mode = 'play';
     startPlay();
     E.audio.init();
@@ -839,7 +854,17 @@ RES.UI = (function () {
   }
 
   function renderOptions() {
+    const diffChoices = difficultyIds().map(id => {
+      const label = RES.GAME && RES.GAME.difficultyName ? RES.GAME.difficultyName(id) : id;
+      return `<option value="${id}" ${opts.difficulty === id ? 'selected' : ''}>${esc(label)}</option>`;
+    }).join('');
     return header('The instrument', 'Options', 'Sound, light and the speed of the page. Changes are kept on this device.') + `
+      <div class="panel-card" style="margin-bottom:16px"><h3>The road</h3>
+        <div class="opt-row"><div><b>Difficulty</b><small>Story is gentler. Hard raises enemy pools and damage. Bosses can be retried from defeat without reloading.</small></div><select data-opt="difficulty">
+          ${diffChoices}
+        </select></div>
+        <div class="opt-row"><div><b>Current chronicle</b><small>${RES.GAME && RES.GAME.difficultyName ? esc(RES.GAME.difficultyName()) : 'Standard'}</small></div><span class="map-hint">Saved with this chronicle</span></div>
+      </div>
       <div class="grid-2">
         <div class="panel-card"><h3>Sound</h3>
           <div class="opt-row"><div><b>Music</b><small>The Reach, breathing</small></div><input type="range" min="0" max="1" step=".05" value="${opts.music}" data-opt="music"></div>
@@ -927,6 +952,7 @@ RES.UI = (function () {
     $('dlg-hint').addEventListener('click', () => { const n = dialogueNode; if (n && !(RES.GAME.availableChoices(n).length)) RES.GAME.advance(); });
     // death/ending
     $('btn-wake').addEventListener('click', () => { RES.GAME.wake(); });
+    $('btn-boss-retry').addEventListener('click', () => { RES.GAME.retryBoss(); });
     $('btn-death-title').addEventListener('click', toTitle);
     $('btn-end-continue').addEventListener('click', endContinue);
     $('btn-end-title').addEventListener('click', toTitle);
@@ -1011,7 +1037,7 @@ RES.UI = (function () {
     else if (act === 'import') {
       const t = $('save-code');
       if (!t || !t.value.trim()) { toast('Paste a Chronicle Code first.', 'bad'); return; }
-      if (RES.GAME.importCode(t.value)) { toast('Chronicle restored.', 'good'); closeMenu(); startPlay(); }
+      if (RES.GAME.importCode(t.value)) { syncDifficultyOption(); toast('Chronicle restored.', 'good'); closeMenu(); startPlay(); }
       else toast('That code does not open a chronicle.', 'bad');
     }
     else if (act === 'copy') { copyText($('save-code') ? $('save-code').value : '', 'Code copied.'); }
@@ -1033,6 +1059,7 @@ RES.UI = (function () {
     else v = t.value;
     opts[k] = v;
     if (k === 'auto') opts.autoOptIn = v;
+    if (k === 'difficulty' && RES.GAME) { RES.GAME.setDifficulty(v); saveIfPossible(); }
     saveOptions(); applyOptions();
   }
 
@@ -1107,8 +1134,15 @@ RES.UI = (function () {
     el.hud.classList.add('hidden');
     el.touch.classList.add('hidden');
     showOnly('death');
-    el.deathTitle.textContent = 'You have been found.';
-    el.deathText.textContent = 'The line breaks. The dark comes in like water. Somewhere a note is still sounding.';
+    const retry = RES.GAME.canRetryBoss ? RES.GAME.canRetryBoss() : false;
+    if (el.btnBossRetry) el.btnBossRetry.classList.toggle('hidden', !retry);
+    if (retry) {
+      el.deathTitle.textContent = 'The room still holds.';
+      el.deathText.textContent = 'The line broke, but the room has not closed. Step back into the same fight, or wake at the last lamp and lose what you carry.';
+    } else {
+      el.deathTitle.textContent = 'You have been found.';
+      el.deathText.textContent = 'The line breaks. The dark comes in like water. Somewhere a note is still sounding.';
+    }
     G.mode = 'dead';
   }
   function ending(end, key) {
@@ -1173,6 +1207,7 @@ RES.UI = (function () {
       if (v.indexOf('song:') === 0) { RES.GAME.battleSong(v.slice(5)); return; }
       if (v.indexOf('item:') === 0) { RES.GAME.battleItem(v.slice(5)); return; }
       if (v.indexOf('target:') === 0) { RES.GAME.battleTarget(v.slice(7)); return; }
+      if (v === 'retry') { RES.GAME.retryBoss(); return; }
     });
   }
 
@@ -1370,7 +1405,8 @@ RES.UI = (function () {
     if (battleEls.cmd) battleEls.cmd.classList.add('hidden');
     if (battleEls.boss) battleEls.boss.classList.add('hidden');
     battleEls.result.classList.remove('hidden');
-    battleEls.result.innerHTML = `<span class="eyebrow">The Narrow broke</span><h2>Fallen</h2><p>Somewhere a note is still sounding.</p>`;
+    const retry = !!(G.battle && G.battle.boss && RES.GAME.canRetryBoss && RES.GAME.canRetryBoss());
+    battleEls.result.innerHTML = `<span class="eyebrow">The Narrow broke</span><h2>Fallen</h2><p>Somewhere a note is still sounding.</p>${retry ? '<button class="btn gold" data-b="retry">Try the room again</button><p class="map-hint">No reload. The same boss, at full strength.</p>' : ''}`;
     battleEls.cmd.innerHTML = '';
   }
   function battleEnd() {

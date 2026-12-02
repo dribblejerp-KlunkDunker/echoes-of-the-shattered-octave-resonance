@@ -19,6 +19,13 @@ RES.GAME = (function () {
   const GUEST_SAVE_KEY = 'octave.resonance.guest.v1';
   const SAVE_VERSION = 2;
   const LEVEL_CAP = 60;
+  // Authored difficulty numbers. Damage is applied when contact resolves, so
+  // changing the setting never rewrites a fight already in progress.
+  const DIFFICULTY = {
+    story: { id: 'story', name: 'Story', enemyHp: .8, enemyDmg: .75, bossHp: .85, bossDmg: .8 },
+    standard: { id: 'standard', name: 'Standard', enemyHp: 1, enemyDmg: 1, bossHp: 1, bossDmg: 1 },
+    hard: { id: 'hard', name: 'Hard', enemyHp: 1.25, enemyDmg: 1.2, bossHp: 1.2, bossDmg: 1.25 },
+  };
   const DAY = 720;                       // seconds for a whole day
   const DANGEROUS_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
   const HEX_COLOR = /^#[0-9a-f]{3,8}$/i;
@@ -40,11 +47,23 @@ RES.GAME = (function () {
     inputPrev: {}, aim: { x: 1, y: 0 }, mouseWorld: { x: 1500, y: 1200 },
     cameraFocus: null, titleTimer: 0, net: { role: null, connected: false, code: null, status: '', transport: null, guest: null, host: null, snap: null },
     tutorial: 0, shopOpen: false, pendingFinale: 0, pendingStory: 0, paused: false, version: SAVE_VERSION,
+    difficulty: 'standard', bossRetry: null,
     battle: null, encounterCd: 2, battleVictoryT: 0, battleIntro: 0,
   };
 
   // ---------------------------------------------------------------- helpers
   function own(obj, key) { return !!obj && Object.prototype.hasOwnProperty.call(obj, key); }
+  function difficultyDef() { return DIFFICULTY[G.difficulty] || DIFFICULTY.standard; }
+  function difficultyName(id) { return (id && DIFFICULTY[id] ? DIFFICULTY[id] : difficultyDef()).name; }
+  function difficultyIds() { return Object.keys(DIFFICULTY); }
+  function scaledEnemyHp(baseHp, boss) {
+    const diff = difficultyDef();
+    return Math.round(baseHp * (boss ? diff.bossHp : diff.enemyHp));
+  }
+  function setDifficulty(id) {
+    G.difficulty = typeof id === 'string' && own(DIFFICULTY, id) ? id : 'standard';
+    return G.difficulty;
+  }
   function finiteNumber(v, fallback) {
     const n = typeof v === 'number' ? v : (typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN);
     return Number.isFinite(n) ? n : fallback;
@@ -186,7 +205,7 @@ RES.GAME = (function () {
     G.dialogue = null; G.pendingStory = 0; G.pendingFinale = 0;
     G.houndWatch = null; G.lockTarget = null; G.travelTarget = null;
     G.fade = 0; G.hitstop = 0; G.castLock = 0; G.battle = null;
-    G.battleVictoryT = 0; G.battleIntro = 0; G.boss = null; G.bossActive = false; G.bossBar = false;
+    G.battleVictoryT = 0; G.battleIntro = 0; G.boss = null; G.bossActive = false; G.bossBar = false; G.bossRetry = null;
     G.encounterCd = 2; G.saveT = 0; G.titleTimer = 0; G.ambientT = 0;
     G.gustOn = false; G.gustT = 0; G.stoneProgress = []; G.lure = null;
     G.companion = null; G.campLineIndex = 0;
@@ -265,6 +284,7 @@ RES.GAME = (function () {
     G.world = { tod: .70, day: 1, night: .30, weather: 'clear', taken: {}, cleared: {} };
     G.flags = {}; G.quests = {}; G.affinity = {}; G.unlocked = ['oakhaven']; G.codex = [];
     G.enemies = []; G.projectiles = []; G.telegraphs = []; G.decals = []; G.activeLights = [];
+    G.bossRetry = null;
     G.meta = { playtime: 0, kills: 0, deaths: 0 };
     G.lastLamp = { zone: 'oakhaven', x: 1500, y: 1140 };
     G.skills = {};
@@ -345,10 +365,11 @@ RES.GAME = (function () {
   function makeEnemy(type, x, y, opts) {
     const d = C.ENEMIES[type] || C.ENEMIES.hound;
     const scale = opts && opts.elite ? 1.18 : 1;
+    const boss = type === 'wearer';
+    const hp = scaledEnemyHp(d.hp * scale * (1 + Math.max(0, G.player ? (G.player.level - 1) * .06 : 0)), boss);
     return {
       kind: 'enemy', type, x, y, home: [x, y], fx: 0, fy: 1, speed: 0, phase: Math.random() * 6.3,
-      hp: d.hp * scale * (1 + Math.max(0, G.player ? (G.player.level - 1) * .06 : 0)),
-      maxHp: d.hp * scale * (1 + Math.max(0, G.player ? (G.player.level - 1) * .06 : 0)),
+      hp, maxHp: hp, difficulty: G.difficulty,
       poise: d.poise, maxPoise: d.poise, state: 'idle', t: 0, cd: rand(.3, 1.2),
       staggerT: 0, atk: null, dead: false, fade: 0, radius: d.radius, height: d.height,
       scale, elite: !!(opts && opts.elite), name: (opts && opts.name) || null, seed: (opts && opts.seed) || 0,
@@ -364,7 +385,7 @@ RES.GAME = (function () {
     // A gate, a death or a load replaces the field. Locks, hound watches,
     // bosses and pending story beats belong to the old field.
     G.lockTarget = null; G.houndWatch = null; G.lure = null;
-    G.boss = null; G.bossActive = false; G.bossBar = false;
+    G.boss = null; G.bossActive = false; G.bossBar = false; G.bossRetry = null;
     G.pendingStory = 0; G.pendingFinale = 0; G.flags.next_story = null;
     G.gustOn = false; G.gustT = 0;
     if (RES.UI && RES.UI.boss) RES.UI.boss(null);
@@ -704,6 +725,10 @@ RES.GAME = (function () {
     const p = G.player;
     if (!p || p.dead) return;
     opts = opts || {};
+    if (opts.source && opts.source.kind === 'enemy') {
+      const diff = difficultyDef();
+      amount *= opts.source.boss ? diff.bossDmg : diff.enemyDmg;
+    }
     // The Penitent's Glass-fire passive turns part of the Hush aside.
     if (G.callingId === 'penitent' && opts.source && (opts.source.type === 'quiet' || opts.source.type === 'swarm')) amount *= .8;
     if (p.dodging > 0) return;
@@ -764,7 +789,9 @@ RES.GAME = (function () {
   function playerDeath() {
     const p = G.player;
     if (p.dead) return;
-    if (G.skills.b_unbroken && !p.usedUnbroken) {
+    // A boss party wipe ends the line before the passive can be a field revive;
+    // leave the death/retry path intact instead of clearing its offer.
+    if (!G.bossRetry && G.skills.b_unbroken && !p.usedUnbroken) {
       p.usedUnbroken = 1; p.hp = Math.round(p.maxHp * .35);
       toast('Unbroken. You stay on your feet.', 'gold');
       E.screenFlash(255, 220, 160, .35, .7); return;
@@ -777,6 +804,7 @@ RES.GAME = (function () {
 
   function wake() {
     const p = G.player;
+    G.bossRetry = null;
     p.dead = false; p.hp = p.maxHp; p.voice = p.maxVoice; p.stamina = p.maxStamina;
     p.action = ''; p.guarding = false; p.dodging = 0;
     const lamp = G.lastLamp || { zone: 'oakhaven', x: 1500, y: 1140 };
@@ -787,6 +815,45 @@ RES.GAME = (function () {
     if (RES.UI) RES.UI.startPlay();
     toast(loss ? 'You wake at a lamp. ' + loss + ' sovereigns lighter.' : 'You wake at the last lamp.', 'voice');
     save();
+  }
+
+  function canRetryBoss() {
+    return !!(G.bossRetry && (G.bossRetry.group || []).some(e => e && e.boss));
+  }
+
+  // Restore the room, not the page. The same world enemies are reset to their
+  // authored pools and the same boss encounter is rebuilt with the player at
+  // full strength. Story flags and the save are untouched until the retry wins.
+  function retryBoss() {
+    if (!canRetryBoss() || !G.player) return false;
+    const retry = G.bossRetry;
+    if (retry.zone && retry.zone !== G.zoneKey) return false;
+    const p = G.player;
+    G.battle = null;
+    G.mode = 'play';
+    p.dead = false; p.hp = p.maxHp; p.voice = p.maxVoice; p.stamina = p.maxStamina;
+    p.action = ''; p.actionT = 0; p.guarding = false; p.dodging = 0; p.parryT = 0; p.riposteT = 0;
+    p.usedUnbroken = 0; p.guardHeavyUsed = 0; p.loadBearingUsed = 0;
+    p.pistolLoaded = p.callingId === 'corsair' ? 1 : 0; p.lightHits = 0;
+    if (G.companion) {
+      G.companion.hp = G.companion.maxHp; G.companion.voice = G.companion.maxVoice || 40;
+      G.companion.down = 0; G.companion.shield = 0; G.companion.cds = {};
+    }
+    for (const en of retry.group) {
+      if (!en) continue;
+      en.dead = false; en.alive = true; en.fade = 0; en.hp = en.maxHp; en.poise = en.maxPoise;
+      en.state = 'idle'; en.staggerT = 0; en.phase2 = false; en.burnTurns = 0; en.burnDmg = 0;
+      en.shardT = 0; en.shardDmg = 0; en.atk = null; en.t = 0; en.wind = 0; en.rec = 0; en.tel = null; en.summonCd = 6;
+      if (!G.enemies.includes(en)) G.enemies.push(en);
+    }
+    G.boss = retry.group.find(e => e.boss) || null;
+    G.bossActive = !!G.boss; G.bossBar = !!G.boss;
+    G.flags.boss_kind = retry.bossKind || G.flags.boss_kind;
+    G.bossRetry = null;
+    const started = startBattle(retry.group, { boss: true, ally: retry.ally || null });
+    if (!started) { G.bossRetry = retry; return false; }
+    applyBossOpening(G.battle, retry.bossKind || G.flags.boss_kind);
+    return true;
   }
 
   // ---------------------------------------------------------------- songs
@@ -1038,7 +1105,7 @@ RES.GAME = (function () {
     const atk = en.atk || {};
     const ang = atk.angle || 0;
     if (atk.type === 'bolt') {
-      G.projectiles.push({ x: en.x + Math.cos(ang) * 20, y: en.y - 36, vx: Math.cos(ang) * 300, vy: Math.sin(ang) * 300, life: 2, dmg: d.dmg, col: '#a6e6ff', kind: 'bolt', angle: ang, friendly: false });
+      G.projectiles.push({ x: en.x + Math.cos(ang) * 20, y: en.y - 36, vx: Math.cos(ang) * 300, vy: Math.sin(ang) * 300, life: 2, dmg: d.dmg * difficultyDef().enemyDmg, col: '#a6e6ff', kind: 'bolt', angle: ang, friendly: false });
       sfx('swing');
     } else if (atk.type === 'lunge') {
       const nx = en.x + Math.cos(ang) * 90, ny = en.y + Math.sin(ang) * 90;
@@ -1328,6 +1395,8 @@ RES.GAME = (function () {
     const p = G.player;
     p.hp = p.maxHp; p.voice = p.maxVoice; p.stamina = p.maxStamina;
     p.usedUnbroken = 0;
+    G.bossRetry = null; G.boss = null; G.bossActive = false; G.bossBar = false;
+    if (RES.UI && RES.UI.boss) RES.UI.boss(null);
     if (G.skills.h_watch) { p.inv.tonic = (p.inv.tonic || 0) + 1; }
     if (G.skills.h_longroad) {
       p.inv.tonic = (p.inv.tonic || 0) + 1;
@@ -1629,6 +1698,31 @@ RES.GAME = (function () {
     openStory('riteDoor');
   }
 
+  // Boss-specific story openings are applied after the shared battle builder
+  // so a retry replays the same advantages the player earned.
+  function applyBossOpening(battle, kind) {
+    if (!battle) return;
+    if (kind === 'golems' && G.flags.casing_braced) {
+      const late = battle.foes.find(f => !f.boss);
+      if (late) {
+        late.stagger = 1;
+        battle.log.push('The braced landing holds one golem back; it loses its first turn.');
+      }
+    }
+    if (kind === 'wearer') {
+      if (G.flags.coda_score) {
+        battle.party.forEach(c => { c.shield = (c.shield || 0) + 20; });
+        battle.log.push('The marked score holds the coda above the second voice; the line opens with a 20-point ward.');
+      }
+      if (G.flags.lamps_ward) {
+        const wearer = battle.foes.find(f => f.boss);
+        if (wearer) { wearer.burnTurns = 3; wearer.burnDmg = 6; }
+        battle.log.push('The glass-fire in the lamps takes the Wearer; it will burn for three rounds.');
+      }
+    }
+    if (RES.UI) RES.UI.battleRefresh();
+  }
+
   function startGolems() {
     if (G.bossActive || G.battle) return;
     if (G.zoneKey !== C.BOSS_GATE.zone) { toast('The casing is below the quarry. The Rite is not here.', 'bad'); return; }
@@ -1638,23 +1732,16 @@ RES.GAME = (function () {
     if (z.roots) { z.roots.disabled = true; z.roots.alpha = 0; }
     if (z.colliders) z.colliders = z.colliders.filter(c => c.kind !== 'roots');
     const a = makeEnemy('golem', 900, 700);
-    a.boss = true; a.hp = a.maxHp = 620 + (G.player.level - 1) * 48; a.name = 'Steam Golem';
+    a.boss = true; a.hp = a.maxHp = scaledEnemyHp(620 + (G.player.level - 1) * 48, true); a.name = 'Steam Golem';
     const b = makeEnemy('golem', 1020, 760);
-    b.hp = b.maxHp = 240 + (G.player.level - 1) * 20; b.name = 'Steam Golem';
+    b.hp = b.maxHp = scaledEnemyHp(240 + (G.player.level - 1) * 20, false); b.name = 'Steam Golem';
     G.enemies.push(a, b); G.boss = a;
     E.shake(.6, 1); E.screenFlash(160, 220, 200, .35, 1); sfx('boss');
     if (RES.UI) RES.UI.cinema(true);
     stageQuest('mq', 6);
     toast('The Steam Golems come down the casing stairs. Hold the room.', 'bad');
     startBattle([a, b], { boss: true });
-    const battle = G.battle;
-    if (battle && G.flags.casing_braced) {
-      const late = battle.foes.find(f => !f.boss);
-      if (late) {
-        late.stagger = 1;
-        battle.log.push('The braced landing holds one golem back; it loses its first turn.');
-      }
-    }
+    applyBossOpening(G.battle, 'golems');
   }
 
   function tryAegis(t) {
@@ -1668,7 +1755,7 @@ RES.GAME = (function () {
     G.flags.boss_kind = 'aegis';
     G.bossActive = true; G.bossBar = true;
     const en = makeEnemy('golem', C.AEGIS.pos[0], C.AEGIS.pos[1] + 40);
-    en.boss = true; en.hp = en.maxHp = 560 + (G.player.level - 1) * 40; en.name = 'The Aegis Sentinel';
+    en.boss = true; en.hp = en.maxHp = scaledEnemyHp(560 + (G.player.level - 1) * 40, true); en.name = 'The Aegis Sentinel';
     G.enemies.push(en); G.boss = en;
     stageQuest('mq', 10);
     E.shake(.5, .8); E.screenFlash(200, 210, 255, .3, .9); sfx('boss');
@@ -1704,7 +1791,7 @@ RES.GAME = (function () {
     G.flags.boss_kind = 'weaver';
     G.bossActive = true; G.bossBar = true;
     const en = makeEnemy('wearer', C.WEAVER.pos[0], C.WEAVER.pos[1] + 40);
-    en.boss = true; en.hp = en.maxHp = 700 + (G.player.level - 1) * 45; en.name = 'The Phantom Weaver';
+    en.boss = true; en.hp = en.maxHp = scaledEnemyHp(700 + (G.player.level - 1) * 45, true); en.name = 'The Phantom Weaver';
     G.enemies.push(en); G.boss = en;
     stageQuest('mq', 12);
     E.shake(.55, .9); E.screenFlash(170, 150, 220, .35, 1); sfx('boss');
@@ -1765,23 +1852,13 @@ RES.GAME = (function () {
     G.flags.boss_kind = 'wearer';
     G.bossActive = true; G.bossBar = true;
     const en = makeEnemy('wearer', C.WEARER.pos[0], C.WEARER.pos[1]);
-    en.boss = true; en.hp = en.maxHp = 880 + (G.player.level - 1) * 55; en.name = 'The Wearer';
+    en.boss = true; en.hp = en.maxHp = scaledEnemyHp(880 + (G.player.level - 1) * 55, true); en.name = 'The Wearer';
     G.enemies.push(en); G.boss = en;
     E.shake(.6, 1); E.screenFlash(160, 220, 200, .35, 1); sfx('boss');
     if (RES.UI) RES.UI.cinema(true);
     toast('The Wearer is here. It has been practising your voice.', 'bad');
     startBattle([en], { boss: true, ally: 'lyra' });
-    const battle = G.battle;
-    if (battle && G.flags.coda_score) {
-      battle.party.forEach(c => { c.shield = (c.shield || 0) + 20; });
-      battle.log.push('The marked score holds the coda above the second voice; the line opens with a 20-point ward.');
-    }
-    if (battle && G.flags.lamps_ward) {
-      const wearer = battle.foes.find(f => f.boss);
-      if (wearer) { wearer.burnTurns = 3; wearer.burnDmg = 6; }
-      battle.log.push('The glass-fire in the lamps takes the Wearer; it will burn for three rounds.');
-    }
-    if (battle && RES.UI) RES.UI.battleRefresh();
+    applyBossOpening(G.battle, 'wearer');
   }
 
   function startPart3() {
@@ -2177,6 +2254,7 @@ RES.GAME = (function () {
 
   function startBattle(worldEnemies, opts) {
     if (!G.player || G.player.dead || G.battle) return false;
+    G.bossRetry = null;
     const o = opts || {};
     const group = (worldEnemies || []).filter(e => e && !e.dead).slice(0, 4);
     if (!group.length) return false;
@@ -2238,10 +2316,20 @@ RES.GAME = (function () {
       // Bosses keep their own authored, level-scaled pool. The old
       // min(maxHp, 500 + level * 42) cap flattened every boss to 542 HP at
       // level 1, so the authored 560-880 differences never reached battle.
+      const diff = difficultyDef();
+      // If the road changed after this room spawned, carry the same enemy into
+      // the new numbers rather than leaving one fight at the old setting.
+      if (en.difficulty && en.difficulty !== G.difficulty && DIFFICULTY[en.difficulty]) {
+        const old = DIFFICULTY[en.difficulty];
+        const ratio = en.boss ? diff.bossHp / old.bossHp : diff.enemyHp / old.enemyHp;
+        en.maxHp = Math.max(1, Math.round(en.maxHp * ratio));
+        en.hp = Math.max(1, Math.round(en.hp * ratio));
+        en.difficulty = G.difficulty;
+      }
       const hp = en.boss ? en.maxHp : en.hp;
       return {
         side: 'enemy', id: 'f' + i, name: en.name || d.name, type: en.type, look: d.look, scale: en.scale || 1,
-        hp, maxHp: hp, atk: Math.round(d.dmg * (en.boss ? 1.25 : 1)), def: Math.round(d.poise * .16),
+        hp, maxHp: hp, atk: Math.round(d.dmg * (en.boss ? 1.25 : 1) * (en.boss ? diff.bossDmg : diff.enemyDmg)), def: Math.round(d.poise * .16),
         spd: Math.round(46 + d.speed * .4), alive: true, guard: 0, ward: 0, hurtT: 0, seed: en.seed + 17,
         boss: !!en.boss, worldRef: en, pos: { x: p.x + lay[0], y: p.y + lay[1], bx: p.x + lay[0], by: p.y + lay[1] }, height: d.height,
         phase2: false, intent: null, packId: en.packId || null, packRole: en.packRole || '',
@@ -2840,6 +2928,7 @@ RES.GAME = (function () {
     b.result = { xp, gold, loot, kill: b.foes.length };
     b.log.unshift('Victory. ' + xp + ' experience; ' + gold + ' sovereigns.');
     if (b.boss) {
+      G.bossRetry = null;
       G.bossActive = false; G.bossBar = false; G.flags.boss_down = 1;
       const kind = G.flags.boss_kind;
       if (kind === 'golems') {
@@ -2867,6 +2956,16 @@ RES.GAME = (function () {
   function battleDefeat(b) {
     if (!b || b.phase === 'defeat') return;
     b.phase = 'defeat'; b.t = 0;
+    if (b.boss) {
+      G.bossRetry = {
+        group: (b.encounter || []).slice(0, 4),
+        bossKind: b.bossKind || G.flags.boss_kind || '',
+        ally: (b.party || []).some(c => c.isLyra) ? 'lyra' : null,
+        zone: G.zoneKey,
+      };
+    } else {
+      G.bossRetry = null;
+    }
     E.audio.setBattle(false);
     b.log.unshift('The line breaks.');
     sfx('death'); E.screenFlash(90, 8, 6, .5, 1.2);
@@ -2943,7 +3042,8 @@ RES.GAME = (function () {
       return;
     }
     if (b.phase === 'defeat') {
-      if (b.t > 1.7) { b.t = 0; G.battle = null; G.mode = 'play'; if (RES.UI) RES.UI.battleEnd(); playerDeath(); }
+      const hold = b.boss && canRetryBoss() ? 4.2 : 1.7;
+      if (b.t > hold) { b.t = 0; G.battle = null; G.mode = 'play'; if (RES.UI) RES.UI.battleEnd(); playerDeath(); }
       return;
     }
     if (b.phase === 'fled') {
@@ -3337,7 +3437,7 @@ RES.GAME = (function () {
   function serialize() {
     if (!G.player) return null;
     return {
-      v: SAVE_VERSION, name: G.name, calling: G.callingId, look: G.look,
+      v: SAVE_VERSION, name: G.name, calling: G.callingId, look: G.look, difficulty: G.difficulty,
       level: G.player.level, xp: G.player.xp, points: G.player.points, gold: G.player.gold,
       hp: G.player.hp, voice: G.player.voice, stamina: G.player.stamina,
       inv: G.inv, equip: G.equip, skills: G.skills || {}, quests: G.quests, flags: G.flags,
@@ -3374,6 +3474,7 @@ RES.GAME = (function () {
     // field below is also treated as untrusted: a Chronicle Code is just text
     // and must not be able to write a NaN, an unknown item id or a prototype.
     const callingId = data.calling;
+    G.difficulty = typeof data.difficulty === 'string' && own(DIFFICULTY, data.difficulty) ? data.difficulty : 'standard';
     const name = cleanName(data.name);
     const look = sanitizeLook(data.look, callingId);
     const level = intNumber(data.level, 1, 1, LEVEL_CAP);
@@ -3569,10 +3670,11 @@ RES.GAME = (function () {
     playerAttack, playerHeavy, startDodge, setGuard, castSong, toggleLock, companionCommand,
     interact, interactTarget, openNPC, choose, advance, endDialogue, availableChoices, nodeText,
     boughState, gustUp, noise: noiseLevel, murmur: murmurNear, campLine, canCloseDialogue,
-    restAt, useGate, wake, damagePlayer, damageEnemy, killEnemy, addXp, giveItem, takeItem, hasItem,
+    restAt, useGate, wake, canRetryBoss, retryBoss, setDifficulty, difficulty: () => G.difficulty, difficultyDef, difficultyName, difficultyIds,
+    damagePlayer, damageEnemy, killEnemy, addXp, giveItem, takeItem, hasItem,
     craft, learnSkill, equipItem, useItem, resolveSap, endGame,
     drawActors, pickupDraws, codexList, journalRecap, update, setQuestIconCache(icons) { Object.assign(E_icons, icons || {}); },
-    startBattle, battleCommand, battleSong, battleItem, battleTarget, battleBack, battleLog, battleDamage, battleHeal,
+    startBattle, battleCommand, battleSong, battleItem, battleTarget, battleBack, battleLog, battleDamage, battleHeal, battleDefeat,
     get battle() { return G.battle; },
     get zoneKey() { return G.zoneKey; }, setMode(m) { G.mode = m; },
     setGuestIntent: applyGuestIntent, snapshotState, resolveSongs: SONGS, setCompanion,

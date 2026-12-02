@@ -1,9 +1,9 @@
 # Resonance — Overnight Roadmap
 
-**Status:** 1 December 2026 — Night One and Night Two complete; M3.1–M3.6 complete, including the calling-identity story half and its encounter packs.
+**Status:** 2 December 2026 — Night One and Night Two complete; M3.1–M3.7 complete, including the calling-identity story half, its encounter packs, the difficulty matrix and the no-reload boss retry.
 **Scope:** `fresh-clone-final` only. The classic game and every other worktree are out of scope.
-**Current milestone:** M3 — Combat and callings 2.0. **Next packet:** M3.7 — difficulty and boss retry.
-**Next target:** tested Story / Standard / Hard numbers and a no-reload retry at every boss, then M3's exit gate.
+**Current milestone:** M3 — Combat and callings 2.0. **Next packet:** M3 exit gate — damage tuning and the human balance pass.
+**Next target:** review the tested Story / Standard / Hard matrix and every-boss retry, then tune damage without changing the contracts.
 
 This is both the product roadmap and the operator brief for an overnight build session. Night One is written to be **decision-complete**: a builder should be able to run packets 0–9 in order without asking the owner a question.
 
@@ -383,18 +383,19 @@ Exit: a player can describe each of the eight zones by its look and sound, and a
 
 **Baseline audit:** complete. [`M3-COMBAT-AUDIT.md`](M3-COMBAT-AUDIT.md) records the six level-1 stat lines, current abilities and passives, a shared three-hound encounter, boss HP/phase behavior and the guard formulas. It found that five of six abilities share one resolver, Blade's Glass Cut is a no-op, most printed passives are not implemented, and the battle builder flattened every level-1 boss to 542 HP. That clamp has since been removed, so boss pools are 560–880 again.
 
-**M3.1 contract repair:** complete. Glass Cut now targets and damages; every calling has its own ability id, target step, voice cost and turns of rest; the Corsair carries a real Boarding Pistol; the Weaver's thread phase raises a shield; stagger costs a turn; Iron Guard absorbs two hits; Cantor's Grace soaks damage; off-hand DEF counts; the Cantor and Glass-Hand passives work in command battle. No base damage number was tuned. The five contracts still owed at M3.1 are now closed: Quick Hands, The Ledger, the glass-fire burn, Load-Bearing, the field/command guard split, weapon speed and field-side Iron Guard "one heavy blow". See the audit's M3.2 section for the mechanics and the encounter matrix. The calling-specific story solutions and encounter packs are complete in M3.6; a difficulty option and a boss retry path remain.
+**M3.1 contract repair:** complete. Glass Cut now targets and damages; every calling has its own ability id, target step, voice cost and turns of rest; the Corsair carries a real Boarding Pistol; the Weaver's thread phase raises a shield; stagger costs a turn; Iron Guard absorbs two hits; Cantor's Grace soaks damage; off-hand DEF counts; the Cantor and Glass-Hand passives work in command battle. No base damage number was tuned. The five contracts still owed at M3.1 are now closed: Quick Hands, The Ledger, the glass-fire burn, Load-Bearing, the field/command guard split, weapon speed and field-side Iron Guard "one heavy blow". See the audit's M3.2 section for the mechanics and the encounter matrix. The calling-specific story solutions and encounter packs are complete in M3.6; the difficulty option and every-boss retry are complete in M3.7.
 
 - **M3.2 calling mechanics:** complete — the four remaining printed passives now have runtime mechanics, guard/DEF are documented per surface, weapon speed drives the field swing, and the harness simulates all six callings against the same hound pack.
 - **M3.3 Song-path completion:** complete — Resonant Chord echoes songs at half strength, Voice of the Narrow quiets field detection and diverts command targeting, Cantor's Grace shields both surfaces, and Unison mends or wards the companion.
 - **M3.4 Level 60 and branching callings:** complete — the cap is 60, the three paths hold 39 nodes with 12 mutually exclusive fork choices, and tiers cost 1/2/4/5. A full route costs 66 and the complete tree 105, so 60/61 points cannot unlock everything. Each calling prints a role, strength, weakness and party aura, and those auras act in the battle line.
 - **M3.5 Whole-app audit and optimization:** complete — field mouse/Tab/Q and touch controls now match the printed cards, the song wheel works, Chronicle Code imports are sanitized, new/loaded games cancel travel and clear transient state, companion wait, HP/voice/shield and Breath/Lamp survive a roundtrip, pending timers and the intro card are cancelled, Lantern-Keeper reveals hidden caches, the bench, notice, sap list and boss bar have real UI owners, and the renderer/UI skip redundant allocation and DOM work. Battle-side parity checks pin Sustaining Hum's song cost, Scavenger's victory gold and Trailwise's item healing. The suite was 69/69 at that close.
-- **M3.6 Calling identity, story half:** complete — Blade cuts the casing steam feed, Quarry braces the lock, Cantor sings the pump-men up the shaft, Corsair rigs the cage winch, Catalogue Clerk reads the office score, and Penitent sets the lamps in glass-fire. Four named field packs ask for target priority, guarding, song timing and positioning; the marker, double bell, voice-draining Quiet and split pincer are real command-battle or approach mechanics; story choices cannot be dismissed into a dead end and reloading resumes queued or open story cards. The suite is 74/74.
+- **M3.6 Calling identity, story half:** complete — Blade cuts the casing steam feed, Quarry braces the lock, Cantor sings the pump-men up the shaft, Corsair rigs the cage winch, Catalogue Clerk reads the office score, and Penitent sets the lamps in glass-fire. Four named field packs ask for target priority, guarding, song timing and positioning; the marker, double bell, voice-draining Quiet and split pincer are real command-battle or approach mechanics; story choices cannot be dismissed into a dead end and reloading resumes queued or open story cards. The suite was 74/74 at that close.
+- **M3.7 Difficulty and every-boss retry:** complete — Story, Standard and Hard are device options and are saved in the chronicle and Chronicle Code. Story uses enemy HP/damage ×0.8/×0.75 and boss HP/damage ×0.85/×0.8; Standard is ×1; Hard uses enemy ×1.25/×1.2 and boss ×1.2/×1.25. HP is authored at spawn (ordinary and boss), damage is applied at contact, and a difficulty change carries into a room already on screen. A boss defeat freezes the same world encounter, restores the player and companion, and starts the identical fight from both the battle result and death screen without a reload. The suite is 76/76.
 - One real mechanical identity per calling, not only stat differences — complete across M3.2–M3.6.
 - One calling-specific solution in at least three main-story scenes — complete in M3.6 (six solutions across casing, pumps and mausoleum).
 - Enemy packs that ask for guarding, positioning, song timing, or target priority — complete in M3.6 (four packs).
-- A difficulty option (Story / Standard / Hard) with tested numbers — still open.
-- A defeat/retry path at every boss that does not require a reload — still open.
+- A difficulty option (Story / Standard / Hard) with tested numbers — complete in M3.7; the harness checks every enemy/boss pair at all three settings.
+- A defeat/retry path at every boss that does not require a reload — complete in M3.7; the harness drives all four bosses through death and back into the same encounter.
 
 Exit: two players of different callings describe the combat differently.
 
@@ -499,8 +500,8 @@ Start with M2.2. Work until the M2 queue is complete or a Stop condition is met.
 -
 
 ## Known failures
--
+- No damage-tuning pass has been made. M3.7 proves the difficulty and retry contracts, not a win-rate or human balance verdict.
 
 ## Next packet
--
+**M3 exit gate — damage tuning and the human balance pass.** Review the tested matrix, tune damage without changing the calling or difficulty contracts, and record M3's exit gate. No new zones, dependencies, or external art.
 ```

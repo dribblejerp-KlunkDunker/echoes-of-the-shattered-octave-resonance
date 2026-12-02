@@ -2,8 +2,8 @@
 
 **Date:** 29 November 2026
 **Build:** `fresh-clone-final`, after the M2 close-out
-**Scope:** baseline audit plus the M3.1 contract repair and M3.2 owed-contract completion recorded at the end. No damage tuning, no new zones or assets. The overnight work was committed on the feature branch and merged into local main at close-out.
-**Revision:** M3.1 contract repair, the M3.2 owed-contract completion, the M3.3 Song-path completion, and the M3.4 level-60 branching pass applied (see [M3.1 outcome](#m31--contract-repair-outcome), [M3.2 completion](#m32--owed-contract-completion), [M3.3 completion](#m33--song-path-completion) and [M3.4 progression](#m34--level-60-branching-paths-and-calling-roles)); boss HP pools are distinct and the harness is at 52/52.
+**Scope:** baseline audit plus the M3.1 contract repair, M3.2 owed-contract completion and the later M3.3–M3.7 passes recorded at the end. No damage tuning, no new zones or assets. The overnight work was committed on the feature branch and merged into local main at close-out.
+**Revision:** M3.1 contract repair, the M3.2 owed-contract completion, the M3.3 Song-path completion, the M3.4 level-60 branching pass, the M3.5 audit repairs, the M3.6 calling-identity pass, and the M3.7 difficulty/retry pass applied (see [M3.1 outcome](#m31--contract-repair-outcome), [M3.2 completion](#m32--owed-contract-completion), [M3.3 completion](#m33--song-path-completion), [M3.4 progression](#m34--level-60-branching-paths-and-calling-roles) and [M3.7](#m37--difficulty-and-every-boss-retry)); boss HP pools are distinct and the harness is at 76/76.
 
 ## Verdict
 
@@ -157,7 +157,7 @@ Do these in order, without tuning damage numbers first. *(Audit-time list. M3.1 
 2. **Choose and document the canonical combat surface.** Field combat and command battle cannot keep different DEF, guard, stagger and skill rules without a stated design reason. Either unify them or label which skills are field-only and which are battle-only.
 3. **Implement or retire the printed passives.** Every calling passive should be testable in the surface where it is advertised. The same applies to `b_guard`, `s_grace`, `s_chord`, `s_narrow`, `s_unison`, off-hand DEF, and weapon speed. Do not leave text promising effects the code does not perform.
 4. **Fix the Corsair's gear.** Add a real pistol item or change the calling to a defined weapon. Make sure the battle ATK and field reach shown to the player come from that item, not a silent sword fallback.
-5. **Repair boss identity before boss numbers.** The `500 + level × 42` clamp has been removed, so authored HP differences now reach battle. Set a real Weaver shield for the thread phase, make stagger affect turn order/actions, and test each phase answer. Add a retry path at each boss as part of the M3 design.
+5. **Repair boss identity before boss numbers.** The `500 + level × 42` clamp has been removed, so authored HP differences now reach battle. Set a real Weaver shield for the thread phase, make stagger affect turn order/actions, and test each phase answer. Add a retry path at each boss as part of the M3 design. *(Delivered in M3.7: every boss now stores its encounter and restarts it from the battle result or death screen without a reload.)*
 6. **Build a deterministic combat harness.** The 29-check harness proves route and save behavior, asserts each boss's battle HP, and drives real battle commands with pinned RNG. It still does not simulate whole encounters. Add: all six callings against the same hound pack; each ability and song; command guard versus field guard; boss phase transitions; and the no-op/selection paths. Record total damage, turns, HP and resource spend.
 7. **Only then calibrate.** Use the hound pack as the common level-1 control, then the four bosses at their intended levels. Keep changes within the roadmap's ±15% envelope and record before/after numbers. Do not use the current hound outcomes as a balance verdict until steps 1–6 are green.
 
@@ -254,7 +254,7 @@ Recorded 30 November 2026. The four Song-path nodes that had no complete combat 
 
 **Harness.** `node tools/resonance/regress.mjs` was **45/45** at that point. Four checks cover each Song node in both surfaces: Grace 40 → 30 with HP held in command battle; Chord field ward 11.8 → 16.9 and battle ward 3 → 4; Narrow noise 5.4 → 1.2 with the battle target moved to the companion; Unison field/battle mend plus a 20-point shield that soaks a hound hit. Six further checks pin the level-30 cap, one point per level, all six free starting nodes, every skill's prerequisite refusal/acceptance, the full-tree cost at the cap, and the one-time sap point. The M3.4 pass below raises the suite to 52/52 and supersedes that cap.
 
-**Still open.** Calling-specific story solutions in at least three main-story scenes, encounter packs, a difficulty option and a boss retry path were M3 work at this point. M3.6 closes the first two: six calling solutions across the casing, pumps and mausoleum, and four tactical packs (target priority, guarding, song timing, positioning). The difficulty option and boss retry path remain. Damage tuning still waits on those.
+**Still open.** Calling-specific story solutions in at least three main-story scenes, encounter packs, a difficulty option and a boss retry path were M3 work at this point. M3.6 closes the first two: six calling solutions across the casing, pumps and mausoleum, and four tactical packs (target priority, guarding, song timing, positioning). M3.7 closes the difficulty option and the every-boss retry. Damage tuning still waits on the exit-gate pass.
 
 ## M3.4 — Level 60, branching paths and calling roles
 
@@ -264,4 +264,22 @@ Tier prices are 1 point for tiers 1–3, 2 for tiers 4–6, 4 for tiers 7–8, a
 
 Each calling now has a role, a printed strength and weakness, and a party aura: Vanguard (companion takes 12% less damage), Support (party heals +15%), Skirmisher (party +8 speed), Controller (party +8% critical chance), Warden (party takes 10% less from Hush attacks), and Bulwark (party takes 8% less damage). These are real battle-line modifiers, not only labels. The twelve new fork effects are Duelist's Step, Reaver's Weight, Steadfast, Tideless, Sustaining Hum, Bright Air, Held Breath, Choir of One, Fleet, Scavenger, Trailwise and The Long Road; none changes a base damage number.
 
-**Harness.** 52/52 at this point. New checks cover the 60 cap, one point per level to 60, all 39 node prerequisites, the 12 fork locks, all 12 fork alternatives on their field or battle surface, the 105-point full-tree cost against the 66-point route and the 60/61 caps, the six calling roles, and all six party-aura behaviors. The M3.5 suite was 69/69, including battle-side parity for Sustaining Hum, Scavenger and Trailwise; M3.6 later raised it to 74/74. The UI was checked at 1440, 390 and 360 CSS pixels with no horizontal overflow; 12 fork groups and 39 nodes render, and the role/weakness/party copy appears in creation and on the character sheet.
+**Harness.** 52/52 at this point. New checks cover the 60 cap, one point per level to 60, all 39 node prerequisites, the 12 fork locks, all 12 fork alternatives on their field or battle surface, the 105-point full-tree cost against the 66-point route and the 60/61 caps, the six calling roles, and all six party-aura behaviors. The M3.5 suite was 69/69, including battle-side parity for Sustaining Hum, Scavenger and Trailwise; M3.6 later raised it to 74/74 and M3.7 to 76/76. The UI was checked at 1440, 390 and 360 CSS pixels with no horizontal overflow; 12 fork groups and 39 nodes render, and the role/weakness/party copy appears in creation and on the character sheet.
+
+## M3.7 — Difficulty and every-boss retry
+
+Recorded 2 December 2026. M3's two remaining contracts are delivered without new zones, dependencies, art, or base damage numbers.
+
+**Difficulty.** `story`, `standard` and `hard` are stored in the device options, the chronicle save and the Chronicle Code. The authored multipliers are:
+
+| Setting | Enemy HP | Enemy damage | Boss HP | Boss damage |
+|---|---:|---:|---:|---:|
+| Story | ×0.8 | ×0.75 | ×0.85 | ×0.8 |
+| Standard | ×1 | ×1 | ×1 | ×1 |
+| Hard | ×1.25 | ×1.2 | ×1.2 | ×1.25 |
+
+Ordinary enemy and boss HP is rounded at spawn; damage is applied at battle start and to field strikes. A changed setting is carried into a room that is already on screen before the next contact. The harness checks a hound and all four bosses at all three settings: Story 56 HP/8 damage hound, 476/26 Aegis, 527/26 golems, 595/30 Weaver, 748/30 Wearer; Standard 70/11, 560/33, 620/33, 700/38, 880/38; Hard 88/13, 672/41, 744/41, 840/47, 1056/47. The Steam Golems minion is 192/240/300 across the three settings. It also pins field enemy and boss damage ratios, a change made after a room spawned, and a Chronicle Code roundtrip at Hard.
+
+**Retry.** `battleDefeat()` records the boss encounter group, boss kind and Lyra ally state. The battle result offers *Try the room again* and the death screen offers *Retry the boss*. `retryBoss()` resets the same world enemies to their authored pools, restores the player and companion, and calls the real `startBattle()` again. A boss defeat holds its result for 4.2 s before the death transition; the retry remains available there. Unbroken cannot replace a boss party wipe with a field revive, and resting at a lamp clears the stored offer. No reload, no page navigation, and no duplicate boss is created. The harness drives Aegis, Steam Golems, Weaver and Wearer through defeat, the death transition and a fresh battle against the same `worldRef`, including the casing brace and the Wearer's coda/lamp openings.
+
+**Harness at the M3.7 close.** `node tools/resonance/regress.mjs` is **76/76**. No browser pixel review was performed for the new menu row or death button in this pass; the Node harness covers the gameplay states, and the UI methods and bindings exist.
