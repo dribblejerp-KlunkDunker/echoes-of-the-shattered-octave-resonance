@@ -415,6 +415,7 @@ RES.UI = (function () {
       case 'stone': return 'Knock the stone (' + t.data.note + ')';
       case 'crates': return 'Listen at the crates';
       case 'skep': return (RES.GAME.noise && RES.GAME.noise() >= 5.2) ? 'Too loud — stand still to murmur' : 'Murmur the news to the skep';
+      case 'houndbed': return 'Look into the hound-bed';
       case 'scree': return 'Throw a stone to draw the hounds off';
       case 'bough': {
         const st = RES.GAME.boughState ? RES.GAME.boughState() : 'quiet';
@@ -791,16 +792,25 @@ RES.UI = (function () {
   }
 
   function renderJournal() {
-    const ids = Object.keys(G.quests);
+    const list = RES.GAME.journalList ? RES.GAME.journalList() : [];
     const recap = RES.GAME.journalRecap ? RES.GAME.journalRecap() : null;
     const recapCard = recap ? `<div class="journal-entry recap"><h3>${esc(recap.title)}</h3><div class="meta">the story so far</div><p>${esc(recap.text)}</p></div>` : '';
-    return header('The chronicle', 'Journal', 'Every promise, kept or otherwise. The main chronicle is the Cantor\'s word; the rest are yours.') + recapCard + (ids.length ? ids.map(id => {
-      const def = C.QUESTS[id], q = G.quests[id];
-      if (!def) return '';
-      const stage = def.stages[Math.min(q.stage, def.stages.length - 1)];
-      return `<div class="journal-entry${q.done ? ' done' : ''}"><h3>${esc(def.title)}</h3><div class="meta">${esc(def.kind)} · ${q.done ? 'complete' : 'stage ' + (q.stage + 1)}</div>
-        <p>${esc(stage.journal)}</p><div class="obj">${esc(stage.obj)}</div></div>`;
-    }).join('') : '<p class="hero-bio">No promises yet.</p>');
+    const kept = list.filter(e => e.done).length;
+    const lost = list.filter(e => e.closed).length;
+    const promiseWord = list.length === 1 ? 'promise' : 'promises';
+    const card = e => {
+      const def = e.def;
+      const stage = def.stages[Math.min(e.stage, def.stages.length - 1)];
+      const meta = e.done ? 'complete' : e.closed ? 'lost under the Greening' : 'stage ' + (e.stage + 1) + ' of ' + def.stages.length;
+      const body = e.closed && def.closed ? def.closed : stage.journal;
+      return `<div class="journal-entry${e.done ? ' done' : ''}${e.closed ? ' closed' : ''}"><h3>${esc(def.title)}</h3><div class="meta">${esc(def.kind)} · ${esc(meta)}</div>\n        <p>${esc(body)}</p><div class="obj">${e.closed ? 'The Greening closed this task; it cannot be finished now.' : esc(stage.obj)}</div></div>`;
+    };
+    const group = (title, entries) => entries.length ? `<div class="journal-group"><div class="journal-group-title">${esc(title)}</div>${entries.map(card).join('')}</div>` : '';
+    return header('The chronicle', 'Journal', 'Every promise, kept or otherwise. The main chronicle is the Cantor\'s word; the rest are yours.') +
+      recapCard + (list.length ? `<p class="journal-summary">${kept} of ${list.length} ${promiseWord} kept${lost ? ' · ' + lost + ' lost under the Greening' : ''}.</p>` : '') +
+      group('The main chronicle', list.filter(e => e.kind === 'Chronicle')) +
+      group('Tasks', list.filter(e => e.kind !== 'Chronicle')) +
+      (list.length ? '' : '<p class="hero-bio">No promises yet.</p>');
   }
 
   function renderMap() {

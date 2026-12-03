@@ -391,6 +391,9 @@ body.cinema #cine .bar { height: 7.4vh; }
 .craft-effect { font: 11px/1.5 var(--font-body); color: var(--voice); background: rgba(142,230,210,.05); border-left: 2px solid var(--voice); padding: 7px 9px; margin-bottom: 12px; }
 
 /* journal */
+.journal-summary { margin: 0 0 18px; font: 11px var(--font-sc); letter-spacing: .14em; text-transform: uppercase; color: var(--gold-dim); }
+.journal-group { margin: 0 0 10px; }
+.journal-group-title { font: 600 13px var(--font-display); color: var(--parch); margin: 0 0 12px; padding-bottom: 4px; border-bottom: 1px solid rgba(224,168,78,.16); }
 .journal-entry { border-left: 2px solid rgba(224,168,78,.3); padding: 2px 0 2px 14px; margin-bottom: 18px; }
 .journal-entry h3 { font: 600 16px var(--font-display); color: var(--gold-2); margin: 0 0 3px; }
 .journal-entry .meta { font: 9px var(--font-sc); letter-spacing: .16em; text-transform: uppercase; color: var(--gold-dim); margin-bottom: 6px; }
@@ -398,6 +401,8 @@ body.cinema #cine .bar { height: 7.4vh; }
 .journal-entry .obj { font: 12px var(--font-body); color: var(--parch); padding-left: 14px; position: relative; }
 .journal-entry .obj::before { content: "◇"; position: absolute; left: 0; color: var(--gold); }
 .journal-entry.done { opacity: .5; }
+.journal-entry.closed { opacity: .6; border-left-color: rgba(192,166,255,.4); }
+.journal-entry.closed .meta { color: #c0a6ff; }
 .journal-entry.recap { border-left-color: var(--voice); background: linear-gradient(90deg, rgba(142,230,210,.05), transparent); padding: 12px 0 12px 14px; }
 .journal-entry.recap h3 { color: var(--parch); }
 .journal-entry.recap .meta { color: var(--voice); }
@@ -613,6 +618,8 @@ body.touch #pause-hint { display: none; }
 .choice { font-size: calc(14px * var(--text-scale)); min-height: 44px; }
 .journal-entry p { font-size: calc(13px * var(--text-scale)); }
 .journal-entry .obj { font-size: calc(12px * var(--text-scale)); }
+.journal-summary { font-size: calc(11px * var(--text-scale)); }
+.journal-group-title { font-size: calc(13px * var(--text-scale)); }
 .ending-text { font-size: calc(16px * var(--text-scale)); }
 button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, [role="button"]:focus-visible {
   outline: 2px solid var(--gold-2); outline-offset: 3px;

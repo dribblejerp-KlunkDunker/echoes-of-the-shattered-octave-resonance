@@ -107,8 +107,39 @@ Book One, in four parts: **The Rite**, **the Greening**, **The Forgetting**, and
 | What the Crates Say | Hetty Bram / Captain Vane | `js/resonance/content.js` |
 | The Grey Wethers | Sable / the stones | `js/resonance/content.js` |
 | The Surgeon's List | Rooke / the Inquisition | `js/resonance/content.js` |
+| The North Lamp | Bettany / Vosk / Old Harrow | `js/resonance/content.js`, `js/resonance/game2d.js` |
+| The Quota Ledger | Tobiah Marsh / the Synod or the quarry-men | `js/resonance/content.js`, `js/resonance/game2d.js` |
+| The Hound at the Flume | Old Tam / the hound | `js/resonance/content.js`, `js/resonance/game2d.js` |
 
-The three Oakhaven side quests close permanently once the Greening begins. The optional Echo sits outside the Chronicle and never touches a Book One save.
+### The North Lamp
+
+**Kind:** Side · **ID:** `lamp`
+
+| Stage | Objective | Journal |
+|---:|---|---|
+| 1 | Light the North Gate during the Greening. | Bettany says the lamp over the North Gate is out, and Harrow will not open the gate in the dark. The guild keeps a jar of wax behind Bettany’s house; the Consortium keeps the rest at the mooring mast. |
+| 2 | Take the light to Old Harrow. | The gate is lit. Harrow has watched the North Gate for forty years and will want to see it before he opens it. |
+
+### The Quota Ledger
+
+**Kind:** Side · **ID:** `ledger`
+
+| Stage | Objective | Journal |
+|---:|---|---|
+| 1 | Read Tobiah Marsh’s quarry ledger in Depot Three. | Tobiah Marsh keeps the quarry’s true books in a ledger behind the charts. The Synod wants the numbers; the quarry-men want their share. |
+| 2 | Carry the ledger to the Synod — or give the men their share. | The Synod pays ninety sovereigns for a warrant, and every price in the Reach drops a tenth. Writing the men a share pays nothing and writes off the Synod’s warrant. |
+
+### The Hound at the Flume
+
+**Kind:** Side · **ID:** `hound`
+
+| Stage | Objective | Journal |
+|---:|---|---|
+| 1 | Go to the hound-bed north of the Flume crossing. | A hound has been sitting with Old Tam at the dead hour. It does not growl, and Tam will not drive it off himself. |
+| 2 | Decide what to do with the hound. | The hound is old and deaf and full of the Greening’s static. Drive it off and field hounds notice you at three-quarters of their range; sit with it and Tam teaches you the old way of waiting, and the next wind-up holds a quarter longer. |
+
+The four Oakhaven side quests — Ada’s reed, Tomas’s wood, Bettany’s bees and the North Lamp — close permanently once the Greening begins. The earlier Reach and Depot tasks, the Quota Ledger and the hound are not tied to the Greening. The journal presents the Chronicle first and the tasks after it, shows kept and lost counts, and marks a task closed by the Greening as lost rather than complete. The optional Echo sits outside the Chronicle and never touches a Book One save.
+
 
 ## Where to read the text
 

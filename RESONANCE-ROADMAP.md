@@ -1,6 +1,6 @@
 # Resonance — Overnight Roadmap
 
-**Status:** 2 December 2026 — Night One and Night Two complete; M3.1–M3.7 complete, including the calling-identity story half, its encounter packs, the difficulty matrix and the no-reload boss retry.
+**Status:** 3 December 2026 — Night One and Night Two complete; M3.1–M3.7 complete, including the calling-identity story half, its encounter packs, the difficulty matrix and the no-reload boss retry; M4 town life complete.
 **Scope:** `fresh-clone-final` only. The classic game and every other worktree are out of scope.
 **Current milestone:** M3 — Combat and callings 2.0. **Next packet:** M3 exit gate — damage tuning and the human balance pass.
 **Next target:** review the tested Story / Standard / Hard matrix and every-boss retry, then tune damage without changing the contracts.
@@ -401,12 +401,14 @@ Exit: two players of different callings describe the combat differently.
 
 ### M4 — Town life and side content (Night Five)
 
-- Oakhaven’s crowd has routes by hour and short, repeatable lines.
-- Three to five new side quests in the existing zones, each with one choice and one reward that changes play.
-- The four earlier Resonance quests are folded into the same journal presentation as the canon three.
-- No new zone.
+**Complete (3 December 2026).** No new zone, dependency, calling, ending, named character or external art.
 
-Exit: a player who ignores the main story for an hour still has something to do and something to remember.
+- [x] Oakhaven’s crowd has routes by hour and short, repeatable lines. Five speakers walk morning (5–11), afternoon (11–17), evening (17–21) and night (21–5) routes, and each rotates three short lines. The hour comes from `G.world.tod`.
+- [x] Three to five new side quests in the existing zones, each with one decision and a reward that changes play (the Ledger and the Hound each offer two mutually exclusive outcomes). *The North Lamp* is offered by Harrow before the Rite and lights the North Gate with wax (40 sovereigns) or Consortium oil (60 sovereigns, or a stolen flask at −2 Vosk affinity), then opens six hidden caches through the Warden’s Charm; Harrow pays 75 sovereigns. *The Quota Ledger* pays 90 sovereigns for a Synod warrant (+5% XP) or gives the quarry-men a permanent 10% shop discount. *The Hound at the Flume* is a story choice at a new hound-bed: the ward makes field hounds notice at 75% range, or the calm makes wind-ups 25% longer.
+- [x] The four earlier Resonance quests are folded into the same journal presentation as the canon three. `journalList()` returns the Chronicle first, then all tasks; the journal groups them as “The main chronicle” and “Tasks” with kept and lost counts. The Greening closes the four Oakhaven tasks as lost instead of completing them, and Rooke and Orla no longer finish the boots or sap early.
+- [x] No new zone. The only new interaction is the hound-bed in the existing Reach; the Ledger and Hound stay available after the Greening, and the Lamp is offered before it.
+
+Exit: a player who ignores the main story for an hour still has something to do and something to remember. The harness is 89/89; the journal UI was syntax- and API-checked but not pixel-reviewed.
 
 ### M5 — Phone, accessibility, and co-op (Night Six)
 

@@ -968,6 +968,21 @@ RES.PAINT = (function () {
         g.fillStyle = 'rgba(255,230,170,.35)'; for (let i = 0; i < 5; i++) { g.beginPath(); g.arc(30 + r() * 24, 38 + r() * 18, 1.4, 0, 6.3); g.fill(); }
         return { canvas: c, ax: 42, ay: 88, shadow: [44, 10] };
       }
+      case 'houndbed': {
+        const c = mk(128, 72), g = c.getContext('2d');
+        g.fillStyle = 'rgba(0,0,0,.3)'; g.beginPath(); g.ellipse(64, 60, 48, 10, 0, 0, 6.3); g.fill();
+        g.fillStyle = 'rgba(54,48,36,.42)'; g.beginPath(); g.ellipse(64, 54, 46, 13, 0, 0, 6.3); g.fill();
+        g.strokeStyle = 'rgba(122,112,78,.55)'; g.lineWidth = 1.2;
+        for (let i = 0; i < 14; i++) {
+          const x = 20 + r() * 88, y = 44 + r() * 16;
+          g.beginPath(); g.moveTo(x, y); g.lineTo(x + 3 + r() * 6, y - 5 - r() * 6); g.stroke();
+        }
+        g.strokeStyle = 'rgba(216,201,162,.75)'; g.lineWidth = 3;
+        g.beginPath(); g.moveTo(46, 50); g.lineTo(64, 46); g.stroke();
+        g.beginPath(); g.arc(68, 45, 3, 0, 6.3); g.stroke();
+        g.beginPath(); g.moveTo(84, 55); g.lineTo(98, 51); g.stroke();
+        return { canvas: c, ax: 64, ay: 64, shadow: [42, 8] };
+      }
       case 'scree': {
         const c = mk(132, 78), g = c.getContext('2d');
         g.fillStyle = 'rgba(0,0,0,.3)'; g.beginPath(); g.ellipse(66, 66, 46, 10, 0, 0, 6.3); g.fill();

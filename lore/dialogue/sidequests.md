@@ -513,3 +513,150 @@ The quests close permanently once the Greening begins.
 ### Gazettenote
 
 > Tomas has made quota
+
+## Town-life tasks (M4)
+
+These are the three tasks added with the crowd-hour pass. This is an **excerpt**: it includes the quest stages, the task nodes and the offer lines; the NPC greeting and repeat nodes remain in `js/resonance/content.js`, which is authoritative. The node ids are the ones the game uses.
+
+| Quest | Giver / subject | Choice and reward |
+|---|---|---|
+| The North Lamp | Harrow / Bettany / Vosk | Wax for 40, oil for 60, or a stolen flask at -2 Vosk affinity; the Warden’s Charm reveals caches and Harrow pays 75. |
+| The Quota Ledger | Tobiah Marsh / the Synod or the quarry-men | 90 sovereigns and +5% XP, or no pay and a 10% permanent shop discount. |
+| The Hound at the Flume | Old Tam / the hound | The ward makes field hounds notice at 75% range, or the calm makes wind-ups 25% longer. |
+
+### The North Lamp
+
+**Kind:** Side · **ID:** `lamp`
+
+1. **Find a light for the North Gate: buy wax from Bettany, or take the Consortium's oil.**
+
+> The lamp over the North Gate has gone out, and Harrow will not leave his post to fill it. Wax from Bettany's stall, or oil from the Consortium's crates at the mast. He did not say which he would rather not know about.
+
+2. **Take the light back to Old Harrow at the North Gate.**
+
+> I have a light for the gate. Harrow will want it before the dead hour, and he will want to know where it came from.
+
+
+#### harrow · lamp
+
+> The lamp over the arch. It has been out since Nullday, and I have been standing under it in the dark like a fool with a key.
+>
+> I cannot leave the gate to fetch a light. Bettany keeps wax at her stall, and the Consortium keeps oil at the mast. I would rather not know which one you choose. I would rather have the lamp lit.
+
+- I will find a light.
+- Not tonight.
+
+#### harrow · lampWaiting
+
+> Bettany's stall, in the square. Or the Consortium's crates at the mast, if you can carry the smell of them.
+>
+> Before the dead hour, friend. The dark out here is not the ordinary kind.
+
+- I am going.
+
+#### harrow · lampTurnin
+
+> There. The arch has a light under it again, and the road north looks like a road instead of a mouth.
+>
+> Take this. It is a warden's charm: a lamp that does not need a wick, and eyes for what the Hedge hides. You will see the caches the Lantern-Keepers leave. And seventy-five sovereigns, for the wax and the walking. Do not tell the Synod I gave it to you.
+
+- Thank you, Harrow.
+
+#### harrow · lampClosed
+
+> The lamp is under a hundred feet of oak. So is the gate, and the road, and the woman with the book.
+>
+> Go on. There is nothing to light here now.
+
+- I am sorry.
+
+#### bettany · lampWax
+
+> Wax for Harrow's gate. Forty sovereigns, love, and I will wrap it in cloth so the cold does not get at it.
+>
+> He has not come himself. I noticed. Do not tell me why.
+
+- Buy the wax.
+- Not yet.
+
+#### vosk · lampOil
+
+> Oil for a gate-lamp? You want me to say "take a flask" so you can pretend it was not a bargain.
+>
+> Here. The Consortium keeps a crate of lamp-oil at the mast. Take one, and I will write nothing down. Or pay me sixty and make us both honest for an evening.
+
+- Take a flask.
+- Pay the Factor.
+- Not tonight.
+
+### The Quota Ledger
+
+**Kind:** Side · **ID:** `ledger`
+
+1. **Decide what to do with the quarry ledger.**
+
+> Tobiah has found a second set of signatures on every load that leaves the quarry. The Synod will pay well for it. The men who cut the stone will not.
+
+
+#### tobiah · ledger
+
+> Every load that leaves this quarry is signed twice: once by the Synod's tallyman and once by the men who cut it. The numbers do not agree, and I have been carrying the difference in my head for a month.
+>
+> If the Synod gets this, they will pay me for it and every man on the pumps will answer for the shortfall. If I write it off, the men keep their bonus and the Synod never knows. What would you do?
+
+- Send it up the shaft.
+- Write it off for the men.
+- Not yet.
+
+#### tobiah · ledgerDone
+
+> Then it is our ledger. The men keep their bonus, and the Synod can count its own loads.
+>
+> I will keep the pumps running. It is what I am good for.
+
+
+### The Hound at the Flume
+
+**Kind:** Side · **ID:** `hound`
+
+1. **Go to the hound-bed north of the Flume crossing and decide what to do.**
+
+> A hound has been coming to the Flume crossing at the dead hour and sitting with Old Tam. It does not growl. Tam will not drive it off himself, and he will not say why.
+
+
+#### tam · closed
+
+> The town went under the oaks, and the crossing is under a trunk. Ada's reed is lost with it.
+>
+> The hound-bed north of us is still there, in the hollow. Whatever the Greening does to the rest, it has not filled that in.
+
+- There is a hound at your crossing.
+- Rest easy, Tam.
+
+#### tam · waiting
+
+> The hound-bed is north of us, in the hollow the old pack used. Go on. Drive it off or sit with it; either way, it will be done at the bed.
+
+- I will see to it.
+
+#### tam · hound
+
+> There is a hound at the crossing. It comes down off the common at the dead hour and lies in the hound-bed north of us, where the old pack used to lie, and it does not growl. It is not one of the pack. It is waiting for something.
+>
+> I have not driven it off. I am too old to want to, or too old to say why. Go and see to it. Drive it off with a stone, or leave it something to eat. Either way, decide, and it will be done at the bed.
+
+- I will see to it.
+- Not my business.
+
+#### tobiah · ledgerDone (quarry-men)
+
+> Then it is our ledger. The men keep their bonus, and the Synod can count its own loads.
+>
+> I will keep the pumps running. It is what I am good for.
+
+#### Offer lines
+
+- `harrow · first/open`: "The lamp over your gate is out."
+- `harrow · ask`: "The lamp over the gate is still out."
+- `tobiah · first/again`: "The quarry ledger does not add up."
+- `tam · first/ask/again/after/closed`: "There is a hound at your crossing."

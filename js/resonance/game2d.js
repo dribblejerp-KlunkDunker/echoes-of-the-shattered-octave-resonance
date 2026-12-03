@@ -336,6 +336,7 @@ RES.GAME = (function () {
         kind: 'crowd', x: c.pos[0], y: c.pos[1], home: c.pos.slice(), fx: 0, fy: 1,
         speed: 0, phase: Math.random() * 6.3, look: c.look, name: c.name, lines: c.lines,
         wander: c.wander || 0, radius: 11, height: 92, timer: Math.random() * 3, dir: [0, 0],
+        routes: C.CROWD_ROUTES[c.name] || null, routeKey: null, routeIdx: 0, routeWait: 0, lineIdx: 0,
         state: {},
       });
     }
@@ -458,6 +459,7 @@ RES.GAME = (function () {
   // ---------------------------------------------------------------- quests
   function startQuest(id, stage) {
     if (!C.QUESTS[id]) return;
+    if (G.quests[id] && G.quests[id].closed) return;
     if (G.quests[id] && !G.quests[id].done) {
       if (stage != null && stage > G.quests[id].stage) {
         G.quests[id].stage = stage;
@@ -474,6 +476,7 @@ RES.GAME = (function () {
     if (RES.UI) RES.UI.refreshHUD();
   }
   function stageQuest(id, n) {
+    if (G.quests[id] && (G.quests[id].closed || G.quests[id].done)) return;
     if (!G.quests[id]) startQuest(id, n);
     else G.quests[id].stage = n;
     if (id === 'mq') { G.flags.mq_stage = n; syncCodex(n, false); }
@@ -503,11 +506,42 @@ RES.GAME = (function () {
   }
   function finishQuest(id) {
     if (!C.QUESTS[id]) return;
-    if (G.quests[id]) G.quests[id].done = true;
+    if (G.quests[id] && G.quests[id].closed) return;
+    if (G.quests[id]) { G.quests[id].done = true; G.quests[id].closed = false; }
     const q = C.QUESTS[id];
     toast(q.title + ' — complete', 'good'); sfx('banner');
     if (RES.UI) RES.UI.refreshHUD();
     save();
+  }
+  // A task the Greening has taken does not get completed by the player later;
+  // it is kept in the same journal so a save can still show what was lost.
+  function closeSideQuests(ids, quiet) {
+    let n = 0;
+    for (const id of ids) {
+      const q = G.quests[id];
+      if (!q || q.done || q.closed) continue;
+      q.closed = true; n++;
+    }
+    if (n) {
+      if (ids.includes('lamp')) G.flags.lamp_closed = 1;
+      if (ids.some(id => id === 'reed' || id === 'tomas' || id === 'bees' || id === 'lamp')) G.flags.sideq_closed = 1;
+      if (!quiet) toast(n === 1 ? 'A task is lost under the Greening.' : n + ' tasks are lost under the Greening.', 'bad');
+      if (RES.UI) RES.UI.refreshHUD();
+    }
+    return n;
+  }
+  function journalList() {
+    const rows = [];
+    for (const id of Object.keys(G.quests)) {
+      const def = C.QUESTS[id], q = G.quests[id];
+      if (!def || !q) continue;
+      rows.push({
+        id, def, stage: Math.min(q.stage, def.stages.length - 1),
+        done: !!q.done, closed: !!q.closed, kind: def.kind || 'Side',
+      });
+    }
+    rows.sort((a, b) => (a.kind === 'Chronicle' ? 0 : 1) - (b.kind === 'Chronicle' ? 0 : 1));
+    return rows;
   }
   function questTitle() {
     const q = G.quests.mq;
@@ -518,7 +552,7 @@ RES.GAME = (function () {
 
   function addXp(n) {
     if (!G.player) return;
-    n = Math.round(n * (G.skills.h_trophy ? 1.25 : 1));
+    n = Math.round(n * (G.skills.h_trophy ? 1.25 : 1) * (G.flags.synod_warrant ? 1.05 : 1));
     G.player.xp += n;
     let need = xpNeed(G.player.level);
     while (G.player.xp >= need && G.player.level < LEVEL_CAP) {
@@ -538,6 +572,11 @@ RES.GAME = (function () {
     get calling() { return G.callingId; },
     flag(n, v) { if (v === undefined) return G.flags[n]; G.flags[n] = v; return v; },
     has(id) { return hasItem(id); }, count(id) { return G.inv[id] || 0; },
+    questActive(id) { const q = G.quests[id]; return !!q && !q.done && !q.closed; },
+    pay(n) {
+      if (G.player.gold < n) { toast('Not enough sovereigns.', 'bad'); return false; }
+      G.player.gold -= n; toast('-' + n + ' sovereigns', 'gold'); return true;
+    },
     give(id, n) { giveItem(id, n || 1); }, take(id, n) { takeItem(id, n || 1); },
     item(id, n) { giveItem(id, n || 1); },
     gold(n) { G.player.gold += n; toast('+' + n + ' sovereigns', 'gold'); },
@@ -551,8 +590,9 @@ RES.GAME = (function () {
     heal(n) { if (!G.player) return; G.player.hp = Math.min(G.player.maxHp, G.player.hp + n); E.floatText(G.player.x, G.player.y - 60, '+' + n, '#b6e59a', 'heal'); E.burst(G.player.x, G.player.y - 40, 10, { col: '#b6e59a', glow: true, life: .8, speed: 40 }); },
     buy(id, price, n) {
       n = n || 1;
-      if (G.player.gold < price * n) { toast('Not enough sovereigns.', 'bad'); return false; }
-      G.player.gold -= price * n; giveItem(id, n); return true;
+      const cost = Math.round(price * n * (G.flags.worker_share ? .9 : 1));
+      if (G.player.gold < cost) { toast('Not enough sovereigns.', 'bad'); return false; }
+      G.player.gold -= cost; giveItem(id, n); return true;
     },
     teleportHint(z) { toast('The way is open. Look to your map (M).', 'voice'); },
     say(t) { toast(t, 'voice'); },
@@ -1016,7 +1056,7 @@ RES.GAME = (function () {
     const hush = G.skills.s_narrow && (p.narrowT || 0) > 0 ? .55 : 1;
     if (en.state === 'idle') {
       en.speed = 0;
-      if (dd < (d.aggro || 240) * 1.4 * hush) { en.state = 'chase'; sfx('tell'); }
+      if (dd < (d.aggro || 240) * 1.4 * hush * (G.flags.hound_ward ? .75 : 1)) { en.state = 'chase'; sfx('tell'); }
       else {
         en.wanderT = (en.wanderT || 0) - dt;
         if (en.wanderT <= 0) { en.dir = [rand(-1, 1), rand(-1, 1)]; en.wanderT = rand(1.6, 4); }
@@ -1086,11 +1126,17 @@ RES.GAME = (function () {
     }
   }
 
+  function windupTime(kind) {
+    let d = kind === 'hound' ? .5 : kind === 'golem' ? 1.1 : kind === 'boss' ? .9 : .72;
+    if (G.skills.h_ear) d = Math.max(.3, d - .25);
+    if (kind === 'hound' && G.flags.hound_calm) d *= 1.25;
+    return d;
+  }
+
   function beginWindup(en, d, target) {
     const kind = d.kind;
     en.state = 'windup'; en.wind = 0;
-    en.windDur = kind === 'hound' ? .5 : kind === 'golem' ? 1.1 : kind === 'boss' ? .9 : .72;
-    if (G.skills.h_ear) en.windDur = Math.max(.3, en.windDur - .25);
+    en.windDur = windupTime(kind);
     en.atk = { type: kind === 'caster' ? 'bolt' : kind === 'hound' ? 'lunge' : kind === 'golem' ? 'slam' : kind === 'boss' ? 'slam' : 'sweep', angle: Math.atan2(target.y - en.y, target.x - en.x) };
     en.fx = Math.cos(en.atk.angle); en.fy = Math.sin(en.atk.angle);
     sfx('tell');
@@ -1199,16 +1245,29 @@ RES.GAME = (function () {
   function updateNPCs(dt) {
     for (const n of G.npcs.concat(G.crowd)) {
       n.timer -= dt;
-      if (n.wander && n.timer <= 0 && !n.talking) {
-        n.timer = rand(2.4, 6);
-        const a = Math.random() * TAU, r = Math.random() * n.wander * 26;
-        n.target = [n.home[0] + Math.cos(a) * r, n.home[1] + Math.sin(a) * r];
+      if (n.routes) {
+        const bucket = hourBucket();
+        if (n.routeKey !== bucket) { n.routeKey = bucket; n.routeIdx = 0; n.routeWait = 0; n.target = null; }
+        const route = n.routes[bucket];
+        if (n.routeWait > 0) { n.routeWait -= dt; n.speed = 0; }
+        else if (route && route.length) {
+          if (!n.target) { const wp = route[n.routeIdx % route.length]; n.target = [wp[0], wp[1]]; }
+          const dx = n.target[0] - n.x, dy = n.target[1] - n.y, d = Math.hypot(dx, dy);
+          if (d < 4) { n.routeIdx = (n.routeIdx + 1) % route.length; n.routeWait = rand(3, 7); n.target = null; n.speed = 0; }
+          else { const sp = 52; n.x += dx / d * sp * dt; n.y += dy / d * sp * dt; n.fx = dx / d; n.fy = dy / d; n.phase += dt * 8; n.speed = sp; }
+        } else n.speed = 0;
+      } else {
+        if (n.wander && n.timer <= 0 && !n.talking) {
+          n.timer = rand(2.4, 6);
+          const a = Math.random() * TAU, r = Math.random() * n.wander * 26;
+          n.target = [n.home[0] + Math.cos(a) * r, n.home[1] + Math.sin(a) * r];
+        }
+        if (n.target) {
+          const dx = n.target[0] - n.x, dy = n.target[1] - n.y, d = Math.hypot(dx, dy);
+          if (d < 4) { n.target = null; n.speed = 0; }
+          else { const sp = 42; n.x += dx / d * sp * dt; n.y += dy / d * sp * dt; n.fx = dx / d; n.fy = dy / d; n.phase += dt * 7; n.speed = sp; }
+        } else n.speed = 0;
       }
-      if (n.target) {
-        const dx = n.target[0] - n.x, dy = n.target[1] - n.y, d = Math.hypot(dx, dy);
-        if (d < 4) { n.target = null; n.speed = 0; }
-        else { const sp = 42; n.x += dx / d * sp * dt; n.y += dy / d * sp * dt; n.fx = dx / d; n.fy = dy / d; n.phase += dt * 7; n.speed = sp; }
-      } else n.speed = 0;
       const p = G.player;
       if (p && dist(n, p) < 110) { n.showName = true; } else n.showName = false;
       n.interactGlow = p && dist(n, p) < 78 && G.mode === 'play';
@@ -1231,6 +1290,13 @@ RES.GAME = (function () {
       if (n.npcId === 'sablewg' && G.flags.part3 && G.flags.mq_stage < 13) n.questMark = 'main';
       if (n.npcId === 'vanedw' && G.flags.part4 && G.flags.mq_stage < 17) n.questMark = 'main';
       if (n.npcId === 'vane' && G.flags.crates_heard && !G.flags.vane_told) n.questMark = 'main';
+      // Lamp, Quota and Hound are findable before they are accepted. Harrow's
+      // lamp is offered before the Rite; the other two stay available after
+      // the Greening, because they are not Oakhaven tasks.
+      if (n.npcId === 'harrow' && !G.flags.lamp_done && !G.flags.lamp_closed) n.questMark = n.questMark || 'side';
+      if ((n.npcId === 'bettany' || n.npcId === 'vosk') && G.quests.lamp && !G.quests.lamp.done && !G.quests.lamp.closed && !G.flags.lamp_light) n.questMark = n.questMark || 'side';
+      if (n.npcId === 'tobiah' && !G.flags.ledger_done && (G.flags.mq_stage || 0) >= 2) n.questMark = n.questMark || 'side';
+      if (n.npcId === 'tam' && !G.flags.hound_done && (G.flags.mq_stage || 0) >= 2) n.questMark = n.questMark || 'side';
     }
   }
 
@@ -1249,7 +1315,7 @@ RES.GAME = (function () {
     // Hidden caches only exist for a Lantern-Keeper; without the skill the
     // nearest search must ignore them entirely, not merely skip the prompt.
     const it = W.nearest(G.zone, G.player.x, G.player.y, 84, null,
-      o => !o.hidden || !!G.skills.h_lamp);
+      o => !o.hidden || !!(G.skills.h_lamp || G.flags.lamp_ward));
     if (npc && (!it || dist(npc, G.player) < 78)) return { kind: 'npc', npc };
     return it;
   }
@@ -1270,6 +1336,7 @@ RES.GAME = (function () {
       case 'sign': toast(t.data.text || 'A weathered sign.', 'voice'); break;
       case 'stone': knockStone(t); break;
       case 'crates': listenCrates(t); break;
+      case 'houndbed': tryHoundBed(t); break;
       case 'skep': murmurSkep(t); break;
       case 'fleece': takeFleece(t); break;
       case 'bough': strikeBough(t); break;
@@ -1293,7 +1360,10 @@ RES.GAME = (function () {
     if (!npc) return;
     if (!Number.isFinite(npc.x) && Array.isArray(npc.pos)) { npc.x = npc.pos[0]; npc.y = npc.pos[1]; }
     if (npc.kind === 'crowd') {
-      toast(npc.lines[(Math.random() * npc.lines.length) | 0], 'voice');
+      const lines = npc.lines || ['...'];
+      npc.lineIdx = (npc.lineIdx || 0) % lines.length;
+      toast(lines[npc.lineIdx], 'voice');
+      npc.lineIdx = (npc.lineIdx + 1) % lines.length;
       delete npc.target;
       return;
     }
@@ -1428,7 +1498,7 @@ RES.GAME = (function () {
 
   function takePickup(t) {
     if (t.taken) return;
-    if (t.hidden && !G.skills.h_lamp) return;
+    if (t.hidden && !(G.skills.h_lamp || G.flags.lamp_ward)) return;
     t.taken = true;
     const id = t.data.item, n = (t.data.n || 1) * (G.skills.h_forager ? 2 : 1) + (G.skills.h_scavenge ? 1 : 0);
     const key = G.zoneKey + ':' + t.data.pos.join(',');
@@ -1474,6 +1544,38 @@ RES.GAME = (function () {
     E.screenFlash(150, 180, 200, .2, .8);
     sfx('tell');
     save();
+  }
+
+  // The hound-bed is a place, not a fight: Tam sends the player here, and the
+  // choice is made in the story card before the hound is ever a battle enemy.
+  function tryHoundBed(t) {
+    if (!G.quests.hound || G.quests.hound.done || G.quests.hound.closed) {
+      toast('The hollow smells of old dogs and rain. Nothing is in it now.', 'voice');
+      return;
+    }
+    if (G.flags.hound_done) { toast('Only the pressed grass and a few old bones.', 'voice'); return; }
+    openStory('houndWait');
+  }
+
+  function hourBucket() {
+    const h = ((G.world && G.world.tod != null ? G.world.tod : .7) * 24) % 24;
+    if (h >= 5 && h < 11) return 'morning';
+    if (h >= 11 && h < 17) return 'afternoon';
+    if (h >= 17 && h < 21) return 'evening';
+    return 'night';
+  }
+
+  function crowdLine() {
+    if (G.mode !== 'play' || !G.player || G.zoneKey !== 'oakhaven') return null;
+    const near = G.crowd.filter(c => Math.hypot(c.x - G.player.x, c.y - G.player.y) < 560);
+    if (!near.length) return null;
+    const c = near[(Math.random() * near.length) | 0];
+    const lines = c.lines || [];
+    if (!lines.length) return null;
+    c.lineIdx = (c.lineIdx || 0) % lines.length;
+    const line = lines[c.lineIdx];
+    c.lineIdx = (c.lineIdx + 1) % lines.length;
+    return c.name + ': ' + line;
   }
 
   function murmurSkep(t) {
@@ -1866,10 +1968,9 @@ RES.GAME = (function () {
     G.flags.part3 = 1; G.flags.greening = 1; G.flags.escaped = 1;
     G.campLineIndex = 0;
     G.flags.grove_open = 1; G.flags.sideq_closed = 1;
-    G.flags.tomas_closed = 1; G.flags.bees_closed = 1; G.flags.reed_closed = 1;
-    if (G.quests.tomas && !G.quests.tomas.done) finishQuest('tomas');
-    if (G.quests.bees && !G.quests.bees.done) finishQuest('bees');
-    if (G.quests.reed && !G.quests.reed.done) finishQuest('reed');
+    G.flags.tomas_closed = 1; G.flags.bees_closed = 1; G.flags.reed_closed = 1; G.flags.lamp_closed = 1;
+    closeSideQuests(['reed', 'tomas', 'bees', 'lamp']);
+    save();
     if (!G.unlocked.includes('grove')) G.unlocked.push('grove');
     stageQuest('mq', 9);
     travel('grove', 260, 2240);
@@ -1980,7 +2081,8 @@ RES.GAME = (function () {
   function resolveSap(choice) {
     if (!hasItem('sap_list')) return;
     takeItem('sap_list', 1);
-    G.flags.sap_done = 1; finishQuest('sap');
+    G.flags.sap_resolved = 1;
+    stageQuest('sap', 1);
     if (choice === 'burn') {
       G.flags.sap_burned = 1; G.player.points += 1;
       toast('You burn the list in the tannery fire. One more choice of your own.', 'good');
@@ -3312,6 +3414,12 @@ RES.GAME = (function () {
         if (RES.UI && RES.UI.ambient) RES.UI.ambient(camp);
         return;
       }
+      const crowd = crowdLine();
+      if (crowd) {
+        G.ambientT = rand(20, 32);
+        if (RES.UI && RES.UI.ambient) RES.UI.ambient(crowd);
+        return;
+      }
       G.ambientT = rand(26, 44);
       if (G.zone && C.AMBIENT[G.zoneKey] && G.mode === 'play') {
         const line = C.AMBIENT[G.zoneKey][(Math.random() * C.AMBIENT[G.zoneKey].length) | 0];
@@ -3390,7 +3498,7 @@ RES.GAME = (function () {
     const list = [];
     for (const it of G.zone.interact) {
       if (it.kind !== 'pickup' || it.taken) continue;
-      if (it.hidden && !G.skills.h_lamp) continue;
+      if (it.hidden && !(G.skills.h_lamp || G.flags.lamp_ward)) continue;
       const icon = E_icons[it.data.item] || E_icons.herb;
       list.push({ x: it.x, y: it.y, icon, seed: it.x });
     }
@@ -3407,7 +3515,7 @@ RES.GAME = (function () {
       if (!def || !q || typeof q !== 'object') continue;
       const last = Math.max(0, def.stages.length - 1);
       const n = Number.isInteger(q.stage) ? Math.max(0, Math.min(q.stage, last)) : 0;
-      out[id] = { stage: n, done: !!q.done };
+      out[id] = { stage: n, done: !!q.done, closed: !!q.closed && !q.done };
     }
     return out;
   }
@@ -3503,6 +3611,11 @@ RES.GAME = (function () {
     G.player.weapon = G.equip.weapon; G.player.weaponOff = G.equip.off ? 'buckler' : null;
     G.quests = normalizeQuests(data.quests);
     G.flags = normalizeFlags(data.flags);
+    if (G.flags.part3) {
+      G.flags.sideq_closed = 1; G.flags.tomas_closed = 1; G.flags.bees_closed = 1;
+      G.flags.reed_closed = 1; G.flags.lamp_closed = 1;
+      closeSideQuests(['reed', 'tomas', 'bees', 'lamp'], true);
+    }
     G.affinity = sanitizeAffinity(data.affinity);
     const savedUnlocked = Array.isArray(data.unlocked) ? data.unlocked : [];
     G.unlocked = savedUnlocked.filter(z => typeof z === 'string' && own(C.ZONES, z));
@@ -3673,8 +3786,9 @@ RES.GAME = (function () {
     restAt, useGate, wake, canRetryBoss, retryBoss, setDifficulty, difficulty: () => G.difficulty, difficultyDef, difficultyName, difficultyIds,
     damagePlayer, damageEnemy, killEnemy, addXp, giveItem, takeItem, hasItem,
     craft, learnSkill, equipItem, useItem, resolveSap, endGame,
-    drawActors, pickupDraws, codexList, journalRecap, update, setQuestIconCache(icons) { Object.assign(E_icons, icons || {}); },
-    startBattle, battleCommand, battleSong, battleItem, battleTarget, battleBack, battleLog, battleDamage, battleHeal, battleDefeat,
+    drawActors, pickupDraws, codexList, journalRecap, journalList, hourBucket, crowdLine,
+    closeSideQuests, update, setQuestIconCache(icons) { Object.assign(E_icons, icons || {}); },
+    startBattle, battleCommand, battleSong, battleItem, battleTarget, battleBack, battleLog, battleDamage, battleHeal, battleDefeat, windupTime,
     get battle() { return G.battle; },
     get zoneKey() { return G.zoneKey; }, setMode(m) { G.mode = m; },
     setGuestIntent: applyGuestIntent, snapshotState, resolveSongs: SONGS, setCompanion,

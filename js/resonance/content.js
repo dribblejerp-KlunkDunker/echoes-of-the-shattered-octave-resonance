@@ -315,6 +315,7 @@ RES.CONTENT = (function () {
     },
     reed: {
       title: 'A Reed for Pellow', kind: 'Side',
+      closed: 'Ada went under the oaks with her door still open, and the reed went with her.',
       stages: [
         { obj: "Find Joram Pellow's note for Ada.", journal: "Ada Pellow, on Cooper's Row, has taken her husband's First Reed down. It split in the frost. Joram Pellow went into the ground in 418 with a stone on his tongue, and Ada can no longer hold his pitch. She wants it found, and a new reed cut. Old Tam, at the Flume crossing, kept the night watch with him. The engineer outside the gate can Listen to what a reed has kept." },
         { obj: 'Take the reed back to Ada.', journal: 'Old Tam hummed Joram Pellow\'s note at the Flume crossing: one low note, a hair under the bridge-post reed, about two hundred and three. I should take it back to Ada.' },
@@ -322,6 +323,7 @@ RES.CONTENT = (function () {
     },
     tomas: {
       title: 'The Ringing Wood', kind: 'Side',
+      closed: 'Tomas\'s wagon went down the quarry road, and the iron-bough went with it.',
       stages: [
         { obj: "Fell Tomas's chalked iron-bough quietly.", journal: "Reeds-Miner Tomas is one load short for the Synod's quota day. The iron-bough he wants is chalked at the north-east end of the clearing, a stone's throw from where the hounds sleep, and it rings like a bell when struck. Wool from the mill on the blade, a gust of wind, or a thrown stone to draw the hounds off. Then carry the log to his wagon, and do not run. If a stroke rings and a hound comes up to the tree, Tomas will call the felling off until tomorrow." },
         { obj: 'Carry the iron-bough log to Tomas\'s wagon.', journal: "The iron-bough is down. The log lies at the foot of the stump, and it has to be carried to Tomas's wagon without running, or it will knock against everything I own." },
@@ -329,9 +331,30 @@ RES.CONTENT = (function () {
     },
     bees: {
       title: 'Telling the Bees', kind: 'Side',
+      closed: 'Bettany\'s skeps went up into the new boughs, and the news went with them.',
       stages: [
         { obj: 'Murmur the news to Bettany\'s three skeps.', journal: "Bettany's bees have stopped coming home. In the Reach you tell the bees every birth and death, and nobody has told them anything since the Hedge went up. I am to murmur the news close to three skeps: behind Bettany's house (a birth), in the Governor's orchard (the dead), by the Chapel (the stranger, which is me)." },
         { obj: 'Tell Bettany that the bees are home.', journal: 'All three skeps have had their news. Bettany will want to hear it.' },
+      ],
+    },
+    lamp: {
+      title: 'The North Lamp', kind: 'Side',
+      closed: 'The North Gate went under the oak before its lamp was returned.',
+      stages: [
+        { obj: 'Find a light for the North Gate: buy wax from Bettany, or take the Consortium\'s oil.', journal: 'The lamp over the North Gate has gone out, and Harrow will not leave his post to fill it. Wax from Bettany\'s stall, or oil from the Consortium\'s crates at the mast. He did not say which he would rather not know about.' },
+        { obj: 'Take the light back to Old Harrow at the North Gate.', journal: 'I have a light for the gate. Harrow will want it before the dead hour, and he will want to know where it came from.' },
+      ],
+    },
+    ledger: {
+      title: 'The Quota Ledger', kind: 'Side',
+      stages: [
+        { obj: 'Decide what to do with the quarry ledger.', journal: 'Tobiah has found a second set of signatures on every load that leaves the quarry. The Synod will pay well for it. The men who cut the stone will not.' },
+      ],
+    },
+    hound: {
+      title: 'The Hound at the Flume', kind: 'Side',
+      stages: [
+        { obj: 'Go to the hound-bed north of the Flume crossing and decide what to do.', journal: 'A hound has been coming to the Flume crossing at the dead hour and sitting with Old Tam. It does not growl. Tam will not drive it off himself, and he will not say why.' },
       ],
     },
   };
@@ -461,6 +484,42 @@ RES.CONTENT = (function () {
     { name: 'Raft-hand', zone: 'reach', pos: [1890, 2020], look: { skin: '#a97b58', coat: '#4a5a4a', apron: '#5d5342', tall: 1.0 }, wander: 2, lines: ['The Flume runs sweeter every year. That\'s not good.', 'Watch the pack on the common after dark.', 'Sit at our fire if you\'re cold.'] },
     { name: 'Pilgrim', zone: 'grove', pos: [1500, 1480], look: { skin: '#c4b3a2', coat: '#5a5460', cloak: '#3a3540', tall: 1.0 }, wander: 1, lines: ['The statues are not drowned. They are listening.', 'Do not touch the water at the dead hour.', 'The Spire still holds its note, they say.'] },
   ];
+
+  // Oakhaven keeps hours. The same five people walk a different round before
+  // noon, at market, at dusk and after the dead hour; the route changes where
+  // they stand, not who they are. Points stay on the square and its streets.
+  const CROWD_ROUTES = {
+    'Hob the carter': {
+      morning:   [[1390, 1260], [1320, 1180], [1320, 1100], [1400, 1050], [1500, 1080], [1560, 1160]],
+      afternoon: [[1390, 1260], [1500, 1200], [1640, 1160], [1740, 1180], [1800, 1250], [1700, 1290]],
+      evening:   [[1390, 1260], [1300, 1300], [1240, 1380], [1320, 1450], [1460, 1400]],
+      night:     [[1390, 1260], [1420, 1340], [1400, 1440], [1300, 1500], [1220, 1420]],
+    },
+    Mags: {
+      morning:   [[1730, 1210], [1660, 1150], [1600, 1090], [1650, 1030], [1730, 1040]],
+      afternoon: [[1730, 1210], [1800, 1150], [1880, 1120], [1940, 1180], [1840, 1240]],
+      evening:   [[1730, 1210], [1700, 1280], [1660, 1330], [1700, 1400], [1780, 1360]],
+      night:     [[1730, 1210], [1780, 1280], [1820, 1360], [1760, 1440], [1690, 1380]],
+    },
+    'Nell Carder': {
+      morning:   [[2190, 1240], [2230, 1180], [2280, 1120], [2320, 1180], [2250, 1230]],
+      afternoon: [[2190, 1240], [2120, 1180], [2060, 1120], [1980, 1160], [2040, 1240]],
+      evening:   [[2190, 1240], [2120, 1300], [2040, 1340], [1980, 1280], [2060, 1220]],
+      night:     [[2190, 1240], [2220, 1320], [2180, 1400], [2100, 1440], [2060, 1360]],
+    },
+    'Sexton Orrin': {
+      morning:   [[1980, 1250], [1960, 1150], [1940, 1050], [1920, 960], [1900, 920]],
+      afternoon: [[1980, 1250], [1900, 1200], [1840, 1130], [1860, 1040], [1900, 960]],
+      evening:   [[1980, 1250], [1920, 1300], [1860, 1360], [1800, 1320], [1860, 1260]],
+      night:     [[1980, 1250], [1940, 1330], [1880, 1400], [1820, 1360], [1900, 1280]],
+    },
+    'Parish watch': {
+      morning:   [[1600, 620], [1560, 700], [1540, 800], [1560, 900], [1600, 960]],
+      afternoon: [[1600, 620], [1640, 700], [1680, 780], [1640, 860], [1600, 920]],
+      evening:   [[1600, 620], [1600, 740], [1600, 860], [1540, 940], [1500, 880]],
+      night:     [[1600, 620], [1540, 560], [1500, 500], [1560, 460], [1600, 520]],
+    },
+  };
 
   // ---------------------------------------------------------------- dialogue
   // Effects receive the game facade g. Every branch is reachable in play.
@@ -599,6 +658,8 @@ RES.CONTENT = (function () {
   // ---- Harrow -------------------------------------------------------------
   D.harrow = {
     start(g) {
+      if (g.questActive('lamp')) return g.flag('lamp_light') ? 'lampTurnin' : 'lampWaiting';
+      if (g.flag('lamp_closed') && !g.flag('lamp_done')) return 'lampClosed';
       if (g.flag('gate_open')) return 'open';
       if (g.flag('need_gate')) return 'ask';
       return 'first';
@@ -607,6 +668,7 @@ RES.CONTENT = (function () {
       first: {
         text: 'Keep your voice down, friend, and welcome to what\'s left of Oakhaven. Gate\'s shut after dusk. It is not to keep you in.\n\nYou want the Cantor. Cooper\'s Row, south side of the square, the house with the green door. Go on. And keep it low.',
         choices: [
+          { t: 'The lamp over your gate is out.', to: 'lamp', tag: 'quest', if: g => !g.flag('lamp_done') && !g.flag('part3') },
           { t: 'What is on the other side of the gate?', to: 'otherside', tag: 'lore' },
           { t: 'I will find her.', to: null, do: g => g.unlock('hedge') },
         ],
@@ -619,6 +681,7 @@ RES.CONTENT = (function () {
         text: 'Lyra\'s word, is it. Then it is on her head.\n\nGo through, go quick, go quiet. His hut is north, past the hound-bed. You will smell the charcoal before you see it. Do not sing out there, and do not answer anything that sounds like him. The Hedge has been practising.',
         choices: [
           { t: 'Open it.', to: 'opened', tag: 'quest', do: g => { g.flag('gate_open', 1); g.stage('mq', 2); g.teleportHint('reach'); } },
+          { t: 'The lamp over the gate is still out.', to: 'lamp', tag: 'quest', if: g => !g.flag('lamp_done') && !g.flag('part3') },
           { t: 'What is the hound-bed?', to: 'houndbed', tag: 'lore' },
         ],
       },
@@ -633,6 +696,7 @@ RES.CONTENT = (function () {
       open: {
         text: 'Gate\'s open, and the town is quieter than it should be. That is the Rite coming. You can hear the censers on the road if you stand still.',
         choices: [
+          { t: 'The lamp over your gate is out.', to: 'lamp', tag: 'quest', if: g => !g.flag('lamp_done') && !g.flag('part3') },
           { t: 'Anything on the road?', to: 'roads', tag: 'lore' },
           { t: 'I will be back before the dead hour.', to: null },
         ],
@@ -640,6 +704,25 @@ RES.CONTENT = (function () {
       roads: {
         text: 'An Office column walked the quarry road at noon, taking names. Hounds on the common after dark. The raft-hands have a fire on the Stride; they will share it.\n\nAnd there is a light in the trees east of the engineer\'s hut. A woman with a book. The proctors have been asking after her twice today.',
         choices: [{ t: 'I will look.', to: null, do: g => g.unlock('sable') }],
+      },
+      lamp: {
+        text: 'The lamp over the arch. It has been out since Nullday, and I have been standing under it in the dark like a fool with a key.\n\nI cannot leave the gate to fetch a light. Bettany keeps wax at her stall, and the Consortium keeps oil at the mast. I would rather not know which one you choose. I would rather have the lamp lit.',
+        choices: [
+          { t: 'I will find a light.', to: null, tag: 'quest', do: g => { g.startQuest('lamp', 0); } },
+          { t: 'Not tonight.', to: null },
+        ],
+      },
+      lampWaiting: {
+        text: 'Bettany\'s stall, in the square. Or the Consortium\'s crates at the mast, if you can carry the smell of them.\n\nBefore the dead hour, friend. The dark out here is not the ordinary kind.',
+        choices: [{ t: 'I am going.', to: null }],
+      },
+      lampTurnin: {
+        text: 'There. The arch has a light under it again, and the road north looks like a road instead of a mouth.\n\nTake this. It is a warden\'s charm: a lamp that does not need a wick, and eyes for what the Hedge hides. You will see the caches the Lantern-Keepers leave. And seventy-five sovereigns, for the wax and the walking. Do not tell the Synod I gave it to you.',
+        choices: [{ t: 'Thank you, Harrow.', to: null, tag: 'quest', do: g => { g.flag('lamp_done', 1); g.flag('lamp_ward', 1); g.gold(75); g.finishQuest('lamp'); g.xp(100); } }],
+      },
+      lampClosed: {
+        text: 'The lamp is under a hundred feet of oak. So is the gate, and the road, and the woman with the book.\n\nGo on. There is nothing to light here now.',
+        choices: [{ t: 'I am sorry.', to: null }],
       },
     },
   };
@@ -660,7 +743,7 @@ RES.CONTENT = (function () {
           { t: 'Lyra needs you to break the Rite.', to: 'ask', tag: 'quest' },
           { t: 'What happened at the Dawning Spire?', to: 'spire', tag: 'lore' },
           { t: 'That arm.', to: 'arm', tag: 'lore' },
-          { t: 'Will you Listen to this reed?', to: 'reed', tag: 'quest', if: g => g.has('reed_split') && !g.flag('reed_note') },
+          { t: 'Will you Listen to this reed?', to: 'reed', tag: 'quest', if: g => g.has('reed_split') && !g.flag('reed_note') && !g.flag('reed_closed') },
         ],
       },
       reed: {
@@ -708,7 +791,7 @@ RES.CONTENT = (function () {
         text: 'Depot Three. The headframe, west. The Legionnaire walks when it hears boots.\n\nIf the coil is not there, come back and tell me, and we will think of something worse.',
         choices: [
           { t: 'Tell me about the Root.', to: 'root', tag: 'lore' },
-          { t: 'Will you Listen to this reed?', to: 'reed', tag: 'quest', if: g => g.has('reed_split') && !g.flag('reed_note') },
+          { t: 'Will you Listen to this reed?', to: 'reed', tag: 'quest', if: g => g.has('reed_split') && !g.flag('reed_note') && !g.flag('reed_closed') },
           { t: 'I am going.', to: null },
         ],
       },
@@ -719,7 +802,7 @@ RES.CONTENT = (function () {
       coil: {
         text: 'You got it out past the bell. Good. Keep the coil; it goes down in your bag, not mine. Nobody searches the supervising engineer\'s toolbag, they say, but the Factor watched me at Depot Three, and I would rather she had nothing to find.\n\nHere. The Consortium\'s pass. It opens the shaft from the quarry to the Root-vault.',
         choices: [
-          { t: 'Will you Listen to this reed?', to: 'reed', tag: 'quest', if: g => g.has('reed_split') && !g.flag('reed_note') },
+          { t: 'Will you Listen to this reed?', to: 'reed', tag: 'quest', if: g => g.has('reed_split') && !g.flag('reed_note') && !g.flag('reed_closed') },
           { t: 'I have the charts too.', to: 'charts', tag: 'lore', if: g => g.has('charts') },
           { t: 'What happens on Hearthday?', to: 'plan', tag: 'quest' },
         ],
@@ -727,14 +810,14 @@ RES.CONTENT = (function () {
       charts: {
         text: 'Revision Seven, with the margin. <i>On failure of the hold, slippage is to be absorbed by the source.</i>\n\nYou understand what that means? She is not the steadying hand. She is the fuse. The Consortium has been very careful to call it a procedure.\n\nKeep them. If I keep them I will read them again, and I have read them enough.',
         choices: [
-          { t: 'Will you Listen to this reed?', to: 'reed', tag: 'quest', if: g => g.has('reed_split') && !g.flag('reed_note') },
+          { t: 'Will you Listen to this reed?', to: 'reed', tag: 'quest', if: g => g.has('reed_split') && !g.flag('reed_note') && !g.flag('reed_closed') },
           { t: 'What happens on Hearthday?', to: 'plan', tag: 'quest' },
         ],
       },
       plan: {
         text: 'On Hearthday, when the Church is holding its note, go down and seat it in the lock while they are all looking at Lyra. I will be the hand at the wire.\n\nShe will sing the falling fifth against the bore. If it holds, the bit snaps and the Rite has nothing to drink. If it does not — run. Do not come back for me.',
         choices: [
-          { t: 'Will you Listen to this reed?', to: 'reed', tag: 'quest', if: g => g.has('reed_split') && !g.flag('reed_note') },
+          { t: 'Will you Listen to this reed?', to: 'reed', tag: 'quest', if: g => g.has('reed_split') && !g.flag('reed_note') && !g.flag('reed_closed') },
           { t: 'I am not leaving either of you.', to: 'promise', tag: 'lore' },
           { t: 'I will be there.', to: 'done', tag: 'quest', do: g => { g.flag('coil_done', 1); g.stage('mq', 5); g.give('pass'); g.finishQuest('coil'); } },
         ],
@@ -742,14 +825,14 @@ RES.CONTENT = (function () {
       promise: {
         text: 'That is a good promise to make in a warm room.\n\nMake it again at the casing, when the glass is loud, and I will believe you.',
         choices: [
-          { t: 'Will you Listen to this reed?', to: 'reed', tag: 'quest', if: g => g.has('reed_split') && !g.flag('reed_note') },
+          { t: 'Will you Listen to this reed?', to: 'reed', tag: 'quest', if: g => g.has('reed_split') && !g.flag('reed_note') && !g.flag('reed_closed') },
           { t: 'I will be there.', to: 'done', tag: 'quest', do: g => { g.flag('coil_done', 1); g.stage('mq', 5); g.give('pass'); } },
         ],
       },
       done: {
         text: 'Hearthday, then. The pass opens the shaft. I will be at the casing with the needle, and my hands will be shaking, and that is all right.\n\nSeat the coil. Then run.',
         choices: [
-          { t: 'Will you Listen to this reed?', to: 'reed', tag: 'quest', if: g => g.has('reed_split') && !g.flag('reed_note') },
+          { t: 'Will you Listen to this reed?', to: 'reed', tag: 'quest', if: g => g.has('reed_split') && !g.flag('reed_note') && !g.flag('reed_closed') },
           { t: 'I will be there.', to: null },
         ],
       },
@@ -757,7 +840,7 @@ RES.CONTENT = (function () {
         text: 'Hearthday. Go down by the shaft; the pass opens it. I will be at the casing.\n\nIf you hear Lyra singing, keep going. If you hear me, do not answer.',
         choices: [
           { t: 'What will you do with the wire?', to: 'wire', tag: 'lore' },
-          { t: 'Will you Listen to this reed?', to: 'reed', tag: 'quest', if: g => g.has('reed_split') && !g.flag('reed_note') },
+          { t: 'Will you Listen to this reed?', to: 'reed', tag: 'quest', if: g => g.has('reed_split') && !g.flag('reed_note') && !g.flag('reed_closed') },
           { t: 'I will see you at the casing.', to: null },
         ],
       },
@@ -768,7 +851,7 @@ RES.CONTENT = (function () {
       after: {
         text: 'The bore is quiet. You did that.\n\nI do not know what to do with a morning that has no wire in it. I suppose I will learn, the way anyone learns a new instrument.',
         choices: [
-          { t: 'Will you Listen to this reed?', to: 'reed', tag: 'quest', if: g => g.has('reed_split') && !g.flag('reed_note') },
+          { t: 'Will you Listen to this reed?', to: 'reed', tag: 'quest', if: g => g.has('reed_split') && !g.flag('reed_note') && !g.flag('reed_closed') },
           { t: 'Lyra is asking for you.', to: 'lyra_after' },
           { t: 'Rest. I will keep watch.', to: null },
         ],
@@ -850,6 +933,7 @@ RES.CONTENT = (function () {
   // ---- Rooke --------------------------------------------------------------
   D.rooke = {
     start(g) {
+      if (g.flag('sap_resolved')) return 'sap_done';
       if (g.flag('sap_done')) return 'sap_done';
       if (g.flag('boots_returned')) return 'boots_done';
       if (g.flag('rooke_boots')) return 'waiting';
@@ -907,6 +991,7 @@ RES.CONTENT = (function () {
       boots_done: {
         text: 'She has them. Good. I could not cross her floor.\n\nTake these; Bettany\'s, not mine. Mine are for cutting.',
         choices: [
+          { t: 'She has them, Rooke.', to: null, tag: 'quest', do: g => { g.finishQuest('boots'); g.xp(60); } },
           { t: 'There is the matter of your list.', to: 'list', tag: 'quest', if: g => !g.flag('sap_done') },
           { t: 'What happens on Hearthday?', to: 'hearthday', tag: 'lore' },
           { t: 'Thank you, Rooke.', to: null },
@@ -918,7 +1003,7 @@ RES.CONTENT = (function () {
       },
       sap_done: {
         text: 'It is done, then. I find I do not want to know which way you took.\n\nSit. Let me look at that shoulder before you go back into the dark.',
-        choices: [{ t: 'Thank you, Rooke.', to: null, do: g => { g.heal(30); g.finishQuest('sap'); } }],
+        choices: [{ t: 'Thank you, Rooke.', to: null, do: g => { if (!g.flag('sap_healed')) { g.flag('sap_healed', 1); g.heal(30); } g.flag('sap_done', 1); g.finishQuest('sap'); } }],
       },
     },
   };
@@ -947,14 +1032,14 @@ RES.CONTENT = (function () {
         text: 'His boots. He had big feet for a boy.\n\nWill you sing it? The harvest song, just the first line. I would like to hear it from a mouth that has somebody in it.\n\n...No. No, you are right. Lyra promised she would sing me down proper, before the fire. That is enough. Thank you for the boots.',
         choices: [
           { t: 'I will sing it, if you want.', to: 'sing', tag: 'lore' },
-          { t: 'I will tell Rooke.', to: 'close', tag: 'quest', do: g => { g.take('boots', 1); g.flag('boots_delivered', 1); g.flag('wiki_sang', 0); g.stage('boots', 1); g.give('sovereigns', 8); g.unlock('orla'); g.finishQuest('boots'); g.unlock('davin'); } },
+          { t: 'I will tell Rooke.', to: 'close', tag: 'quest', do: g => { g.take('boots', 1); g.flag('boots_delivered', 1); g.flag('wiki_sang', 0); g.stage('boots', 1); g.give('sovereigns', 8); g.unlock('orla'); g.unlock('davin'); } },
         ],
       },
       sing: {
         text: 'You would? ... Not here. Not with the street listening. Sing it at the Boar, on a Driftday, when there is somebody to hear it who has not been told to be quiet.\n\nThat is what I would like. That is what he would have liked.',
         choices: [
-          { t: 'I will sing it at the Boar.', to: 'close', tag: 'quest', do: g => { g.take('boots', 1); g.flag('boots_delivered', 1); g.flag('sang_promise', 1); g.stage('boots', 1); g.give('sovereigns', 8); g.unlock('orla'); g.finishQuest('boots'); g.unlock('davin'); g.affinity('hetty', 1); } },
-          { t: 'I will tell Rooke.', to: 'close', tag: 'quest', do: g => { g.take('boots', 1); g.flag('boots_delivered', 1); g.stage('boots', 1); g.give('sovereigns', 8); g.unlock('orla'); g.finishQuest('boots'); } },
+          { t: 'I will sing it at the Boar.', to: 'close', tag: 'quest', do: g => { g.take('boots', 1); g.flag('boots_delivered', 1); g.flag('sang_promise', 1); g.stage('boots', 1); g.give('sovereigns', 8); g.unlock('orla'); g.unlock('davin'); g.affinity('hetty', 1); } },
+          { t: 'I will tell Rooke.', to: 'close', tag: 'quest', do: g => { g.take('boots', 1); g.flag('boots_delivered', 1); g.stage('boots', 1); g.give('sovereigns', 8); g.unlock('orla'); } },
         ],
       },
       close: {
@@ -971,6 +1056,7 @@ RES.CONTENT = (function () {
   // ---- Ada ----------------------------------------------------------------
   D.ada = {
     start(g) {
+      if (g.flag('reed_closed') && !g.flag('reed_done')) return 'closed';
       if (g.flag('reed_done')) return 'done';
       if (g.flag('reed_note')) return 'ready';
       if (g.flag('reed_taken')) return 'waiting';
@@ -1032,6 +1118,10 @@ RES.CONTENT = (function () {
         text: 'A new reed on the old nail. It hangs level. It does not sound; nothing does in here. Ada sits under it of an evening, and the lane has stopped crossing the street.',
         choices: [{ t: 'Rest easy, Ada.', to: null }],
       },
+      closed: {
+        text: 'The door is a trunk now. The nail is somewhere in the bark, and the reed with it, and Ada is under the hundredth ring of the oak.\n\nThe lane is quiet. It is all quiet.',
+        choices: [{ t: 'Rest easy, Ada.', to: null }],
+      },
       declined: {
         text: 'No. Nobody can, I suppose. Thank you for standing there.',
         next: null,
@@ -1042,6 +1132,8 @@ RES.CONTENT = (function () {
   // ---- Tam ----------------------------------------------------------------
   D.tam = {
     start(g) {
+      if (g.questActive('hound')) return 'waiting';
+      if (g.flag('reed_closed') && !g.flag('reed_done')) return 'closed';
       if (g.flag('reed_done')) return 'after';
       if (g.flag('reed_note')) return 'again';
       if (g.flag('reed_taken')) return 'ask';
@@ -1050,12 +1142,34 @@ RES.CONTENT = (function () {
     nodes: {
       first: {
         text: 'Hm? Joram? Ask me after. I have a question of my own sitting on me.',
-        choices: [{ t: 'I will leave you to it.', to: null }],
+        choices: [
+          { t: 'There is a hound at your crossing.', to: 'hound', tag: 'quest', if: g => !g.flag('hound_done') && g.flag('mq_stage') >= 2 },
+          { t: 'I will leave you to it.', to: null },
+        ],
+      },
+      closed: {
+        text: 'The town went under the oaks, and the crossing is under a trunk. Ada\'s reed is lost with it.\n\nThe hound-bed north of us is still there, in the hollow. Whatever the Greening does to the rest, it has not filled that in.',
+        choices: [
+          { t: 'There is a hound at your crossing.', to: 'hound', tag: 'quest', if: g => !g.flag('hound_done') && (g.flag('mq_stage') || 0) >= 2 },
+          { t: 'Rest easy, Tam.', to: null },
+        ],
+      },
+      waiting: {
+        text: 'The hound-bed is north of us, in the hollow the old pack used. Go on. Drive it off or sit with it; either way, it will be done at the bed.',
+        choices: [{ t: 'I will see to it.', to: null }],
+      },
+      hound: {
+        text: 'There is a hound at the crossing. It comes down off the common at the dead hour and lies in the hound-bed north of us, where the old pack used to lie, and it does not growl. It is not one of the pack. It is waiting for something.\n\nI have not driven it off. I am too old to want to, or too old to say why. Go and see to it. Drive it off with a stone, or leave it something to eat. Either way, decide, and it will be done at the bed.',
+        choices: [
+          { t: 'I will see to it.', to: null, tag: 'quest', do: g => { g.startQuest('hound', 0); } },
+          { t: 'Not my business.', to: null },
+        ],
       },
       ask: {
         text: 'Joram. Hm. Two winters on the bridge, the two of us, and he never said ten words. He hummed. One note, low, like a man testing a plank. He came in a hair under the bridge-post reed when the wind was right, and the post sang back at him, and he nodded at it. Here.',
         choices: [
           { t: 'Will you hum it for me?', to: 'hum', tag: 'quest', do: g => { g.flag('reed_note', 1); g.flag('reed_via', 1); g.stage('reed', 1); } },
+          { t: 'There is a hound at your crossing.', to: 'hound', tag: 'quest', if: g => !g.flag('hound_done') && g.flag('mq_stage') >= 2 },
           { t: 'Not yet.', to: null },
         ],
       },
@@ -1065,11 +1179,17 @@ RES.CONTENT = (function () {
       },
       again: {
         text: 'Again, then. Here.',
-        next: null,
+        choices: [
+          { t: 'There is a hound at your crossing.', to: 'hound', tag: 'quest', if: g => !g.flag('hound_done') && g.flag('mq_stage') >= 2 },
+          { t: 'I will leave you to it.', to: null },
+        ],
       },
       after: {
         text: 'Ada has her reed, then. Good. A wrong reed can be mended; a right one is the end of a thing. She will sit under it, and the lane will leave her alone.',
-        next: null,
+        choices: [
+          { t: 'There is a hound at your crossing.', to: 'hound', tag: 'quest', if: g => !g.flag('hound_done') && g.flag('mq_stage') >= 2 },
+          { t: 'Rest easy, Tam.', to: null },
+        ],
       },
     },
   };
@@ -1077,6 +1197,7 @@ RES.CONTENT = (function () {
   // ---- Tomas --------------------------------------------------------------
   D.tomas = {
     start(g) {
+      if (g.flag('tomas_closed') && !g.flag('tomas_done')) return 'closed';
       if (g.flag('tomas_done')) return 'after';
       if (g.flag('tomas_felled')) return 'deliver';
       if (g.flag('tomas_taken')) return 'waiting';
@@ -1134,6 +1255,7 @@ RES.CONTENT = (function () {
   // ---- Bettany ------------------------------------------------------------
   D.bettany = {
     start(g) {
+      if (g.flag('bees_closed') && !g.flag('bees_done')) return 'closed';
       if (g.flag('bees_done')) return 'after';
       if (g.flag('bees_taken')) return ((g.flag('bees_told') || 0) === 7) ? 'beesTurnin' : 'beesWaiting';
       return 'first';
@@ -1143,6 +1265,7 @@ RES.CONTENT = (function () {
         text: 'Softly, love, and come round where the cloth hides my mouth. My bees have stopped coming home. Three skeps, my mother\'s and hers before, and they go out to the orchard and the chapel lime and they do not come back to the straw. They hang in the Hedge-wool in clumps, like a bruise. Nobody has told them anything since the Hedge went up. You tell the bees, in the Reach, every birth and every death, or they go.\n\nAnd you cannot tell a bee out loud in a town that eats its sounds. It wants a murmur, close, at the straw. I have a bad knee and forty-one lullabies in me and nothing left over. Will you tell them for me?',
         choices: [
           { t: 'Tell me what to say.', to: 'beesAccept', tag: 'quest', do: g => { g.flag('bees_taken', 1); g.startQuest('bees', 0); } },
+          { t: 'A jar of wax for the North Gate.', to: 'lampWax', tag: 'quest', if: g => g.questActive('lamp') && !g.flag('lamp_light') },
           { t: 'Show me what you have.', to: 'shop', tag: 'shop' },
           { t: 'Tell me about the town.', to: 'town', tag: 'lore' },
           { t: 'What do you know of the Rite?', to: 'rite', tag: 'lore' },
@@ -1176,12 +1299,24 @@ RES.CONTENT = (function () {
       shop: {
         text: 'There. Take what you need, and if you are going past the Hedge, take a whistle. The Hush does not knock.',
         choices: [
+          { t: 'Wax for Harrow\'s gate, forty.', to: 'lampWax', tag: 'quest', if: g => g.questActive('lamp') && !g.flag('lamp_light') },
           { t: 'Tonic, two.', to: 'shop', tag: 'shop', do: g => g.buy('tonic', 5, 2) },
           { t: 'Honey, one.', to: 'shop', tag: 'shop', do: g => g.buy('honey', 4, 1) },
           { t: 'Glass shot, three.', to: 'shop', tag: 'shop', do: g => g.buy('pellets', 3, 3) },
           { t: 'A hush-whistle.', to: 'shop', tag: 'shop', do: g => g.buy('whistle', 8, 1) },
           { t: 'Nothing today.', to: null },
         ],
+      },
+      lampWax: {
+        text: 'Wax for Harrow\'s gate. Forty sovereigns, love, and I will wrap it in cloth so the cold does not get at it.\n\nHe has not come himself. I noticed. Do not tell me why.',
+        choices: [
+          { t: 'Buy the wax.', to: null, tag: 'quest', do: g => { if (g.pay(40)) { g.flag('lamp_light', 1); g.stage('lamp', 1); g.say('Bettany wraps the wax in cloth and puts it in your hands. "Wrap it warm," she says.'); } } },
+          { t: 'Not yet.', to: null },
+        ],
+      },
+      closed: {
+        text: 'The bees went up into the new boughs, and the skeps went with them, and the stall is only a stall now.\n\nThere is nothing left to murmur to.',
+        choices: [{ t: 'I am sorry, Bettany.', to: null }],
       },
       town: {
         text: 'I have hummed forty-one births through a clay jar so the hounds would not hear the mother. Forty-one. I keep the count on the stall-post, under the cloth.\n\nThey walked the Cantor past my stall this morning in white. I put a jar of honey in her hand. The proctor took it off her before the corner.',
@@ -1206,6 +1341,7 @@ RES.CONTENT = (function () {
         choices: [
           { t: 'What is Stage Nine?', to: 'stage', tag: 'lore' },
           { t: 'You are bleeding the Root dry.', to: 'accuse', tag: 'lore' },
+          { t: 'I need a light for the North Gate.', to: 'lampOil', tag: 'quest', if: g => g.questActive('lamp') && !g.flag('lamp_light') },
           { t: 'I have business with the Governor.', to: null },
         ],
       },
@@ -1228,11 +1364,20 @@ RES.CONTENT = (function () {
         text: 'I am relieving a resource so that people can eat. You are comforting yourself with a story in which the hungry are innocent.\n\nThe Root is not a god. It is a very large instrument, and it is out of tune, and we are the only ones with a wrench.',
         choices: [{ t: 'What is Stage Nine?', to: 'stage', tag: 'lore' }, { t: 'I have heard enough.', to: null }],
       },
+      lampOil: {
+        text: 'Oil for a gate-lamp? You want me to say "take a flask" so you can pretend it was not a bargain.\n\nHere. The Consortium keeps a crate of lamp-oil at the mast. Take one, and I will write nothing down. Or pay me sixty and make us both honest for an evening.',
+        choices: [
+          { t: 'Take a flask.', to: null, tag: 'quest', do: g => { g.flag('lamp_light', 1); g.affinity('vosk', -2); g.stage('lamp', 1); g.say('You take a flask from the crate. The Factor watches you do it and writes nothing down. That is worse.'); } },
+          { t: 'Pay the Factor.', to: null, tag: 'quest', do: g => { if (g.pay(60)) { g.flag('lamp_light', 1); g.stage('lamp', 1); g.say('Sixty sovereigns on the crate-head. The Factor counts them twice and puts them away.'); } } },
+          { t: 'Not tonight.', to: null },
+        ],
+      },
       deal: {
         text: 'You are the one who has been climbing around the quarry. Sit. I will be brief, because the Church is coming and I have a great deal to be brief about.\n\nThe bore will fail on Hearthday, one way or another. If it fails badly, the town loses its light and its bread. If it fails <i>well</i> — if a hand at the wire keeps it from taking anyone — the Consortium can re-cut it in a year, and Oakhaven eats through the winter.\n\nI will pay you more than the Cantor can. And I will not pretend it is a kindness.',
         choices: [
           { t: 'What do you want me to do?', to: 'deal2', tag: 'quest' },
           { t: 'You want me to let her sing.', to: 'deal2', tag: 'quest' },
+          { t: 'I need a light for the North Gate.', to: 'lampOil', tag: 'quest', if: g => g.questActive('lamp') && !g.flag('lamp_light') },
           { t: 'No. Not for any price.', to: 'refuse', tag: 'lore' },
         ],
       },
@@ -1241,6 +1386,7 @@ RES.CONTENT = (function () {
         choices: [
           { t: 'I will take the writ.', to: 'accept', tag: 'quest', do: g => { g.flag('vosk_deal', 1); g.flag('ending_consortium', 1); g.gold(200); g.item('writ', 1); g.affinity('vosk', 3); g.finishQuest('mq'); } },
           { t: 'I will decide at the casing.', to: 'later', tag: 'lore' },
+          { t: 'I need a light for the North Gate.', to: 'lampOil', tag: 'quest', if: g => g.questActive('lamp') && !g.flag('lamp_light') },
           { t: 'No. Not for any price.', to: 'refuse', tag: 'lore' },
         ],
       },
@@ -1446,6 +1592,7 @@ RES.CONTENT = (function () {
         text: 'Night shift. Keep it under the pumps and the bells won\'t turn. Are you — are you with him? With Engineer Vance?\n\nNobody comes down here who isn\'t on the roster. Which you aren\'t.',
         choices: [
           { t: 'I am here for the coil.', to: 'coil', tag: 'quest' },
+          { t: 'The quarry ledger does not add up.', to: 'ledger', tag: 'quest', if: g => !g.flag('ledger_done') && (g.flag('mq_stage') || 0) >= 2 },
           { t: 'What is Stage Nine?', to: 'stage', tag: 'lore' },
         ],
       },
@@ -1470,7 +1617,22 @@ RES.CONTENT = (function () {
       },
       again: {
         text: 'The stores are west, past the pump-hall. If the bell has started, it is already awake.\n\nI will keep the pumps running. It is what I am good for.',
-        choices: [{ t: 'Thank you, Tobiah.', to: null }],
+        choices: [
+          { t: 'The quarry ledger does not add up.', to: 'ledger', tag: 'quest', if: g => !g.flag('ledger_done') && g.flag('mq_stage') >= 2 },
+          { t: 'Thank you, Tobiah.', to: null },
+        ],
+      },
+      ledger: {
+        text: 'Every load that leaves this quarry is signed twice: once by the Synod\'s tallyman and once by the men who cut it. The numbers do not agree, and I have been carrying the difference in my head for a month.\n\nIf the Synod gets this, they will pay me for it and every man on the pumps will answer for the shortfall. If I write it off, the men keep their bonus and the Synod never knows. What would you do?',
+        choices: [
+          { t: 'Send it up the shaft.', to: 'ledgerDone', tag: 'quest', do: g => { g.startQuest('ledger', 0); g.finishQuest('ledger'); g.flag('ledger_done', 1); g.flag('synod_warrant', 1); g.gold(90); g.xp(90); } },
+          { t: 'Write it off for the men.', to: 'ledgerDone', tag: 'quest', do: g => { g.startQuest('ledger', 0); g.finishQuest('ledger'); g.flag('ledger_done', 1); g.flag('worker_share', 1); g.affinity('vosk', -1); g.xp(60); } },
+          { t: 'Not yet.', to: null },
+        ],
+      },
+      ledgerDone: {
+        text: (g) => g.flag('synod_warrant') ? 'Then it is the Synod\'s ledger. Ninety sovereigns in my hand, and a warrant with my name spelled right for once.\n\nThe men will not know I was the one. That is the price, and I have paid it.' : 'Then it is our ledger. The men keep their bonus, and the Synod can count its own loads.\n\nI will keep the pumps running. It is what I am good for.',
+        next: null,
       },
     },
   };
@@ -1576,6 +1738,14 @@ RES.CONTENT = (function () {
   D.story = {
     start() { return 'riteDoor'; },
     nodes: {
+      houndWait: {
+        text: 'The hound-bed is a hollow in the common, pressed flat by a hundred years of dogs, and the hound is lying in it with its head on its paws. It looks at you and does not stand.\n\nIt is thin. It is not afraid. A stone in your hand would be enough, and a hare would be a different answer.',
+        choices: [
+          { t: 'Drive it off with a stone.', to: null, tag: 'quest', do: g => { g.flag('hound_ward', 1); g.flag('hound_done', 1); g.finishQuest('hound'); g.xp(90); g.say('The hound takes the stone and goes down the common without a sound, and does not look back.'); } },
+          { t: 'Leave it the hare.', to: null, tag: 'quest', do: g => { g.flag('hound_calm', 1); g.flag('hound_done', 1); g.finishQuest('hound'); g.xp(90); g.say('The hound eats, and then it follows you to the road, and stops at the stones as if it had come to an understanding.'); } },
+          { t: 'Not yet.', to: null },
+        ],
+      },
       riteDoor: {
         text: 'The choir comes down Cooper\'s Row first, holding the Note, and the Flambeaux with their staves of glass-fire, and the Inquisitor with the censer; behind them the Governor in his chain and the Factor in her green lenses. Two sisters in grey bring Lyra out in a white wool shift with the seams turned, a gorget of thin gold at her throat, her hair combed, and two bell-helmed Legionnaires fall in at her shoulders.\n\nThis is the Rite. Oakhaven will not be the same after today.',
         choices: [
@@ -1957,6 +2127,8 @@ RES.CONTENT = (function () {
     { zone: 'rootvault', item: 'brass', n: 2, pos: [1310, 1160], respawn: 6, hidden: true },
     { zone: 'deepwoods', item: 'glass', n: 2, pos: [2000, 1600], respawn: 6, hidden: true },
     { zone: 'mausoleum', item: 'silver', n: 2, pos: [470, 920], respawn: 6, hidden: true },
+    { zone: 'oakhaven', item: 'silver', n: 2, pos: [1250, 620], respawn: 6, hidden: true },
+    { zone: 'depot', item: 'brass', n: 2, pos: [1320, 1120], respawn: 6, hidden: true },
   ];
 
   const BENCH = { zone: 'oakhaven', pos: [740, 1300] };
@@ -2209,7 +2381,7 @@ RES.CONTENT = (function () {
   ];
 
   return {
-    CALLINGS, ITEMS, RECIPES, SKILLS, skillCost, skillReqMet, skillClosedBy, QUESTS, NPCS, CROWD, DIALOGUES: D, ENEMIES, SPAWNS, PACKS,
+    CALLINGS, ITEMS, RECIPES, SKILLS, skillCost, skillReqMet, skillClosedBy, QUESTS, NPCS, CROWD, CROWD_ROUTES, DIALOGUES: D, ENEMIES, SPAWNS, PACKS,
     ZONES, LAMPS, GATES, PICKUPS, BENCH, STONES, CRATES, SKEPS, BOUGH, SCREE, WAGON, FLEECE, BOSS_GATE,
     AEGIS, PRESS, WEAVER, TOMBS, SILK, VALVE, LIFTTANK, WEARER, SIGNS, CODEX, ENDINGS,
     CODEX_ORDER, CODEX_BEATS, JOURNAL_RECAPS,

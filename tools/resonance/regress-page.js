@@ -174,6 +174,16 @@
     assert(index >= 0, 'missing choice ' + to + ' at ' + G.dialogue.node + ' [' + choices.map(c => c.t).join(' | ') + ']');
     R.choose(index);
   };
+  const chooseText = prefix => {
+    assert(G.dialogue, 'no open dialogue');
+    const tree = C.DIALOGUES[G.dialogue.tree];
+    const node = tree && tree.nodes[G.dialogue.node];
+    assert(node, 'missing dialogue node ' + G.dialogue.node);
+    const choices = R.availableChoices(node);
+    const index = choices.findIndex(c => c.t.indexOf(prefix) >= 0);
+    assert(index >= 0, 'missing choice "' + prefix + '" at ' + G.dialogue.node + ' [' + choices.map(c => c.t).join(' | ') + ']');
+    R.choose(index);
+  };
   const closeDialogue = () => {
     for (let i = 0; i < 8 && G.mode === 'dialogue'; i++) R.advance();
     if (G.mode === 'dialogue') R.endDialogue();
@@ -330,6 +340,333 @@
     return 'stage 17, ended bookone';
   });
 
+  // ---------------------------------------------------------------- side content
+  check('quests: the earlier tasks keep every stage', () => {
+    R.newGame('Bootsproof', 'blade', {}, null);
+    UI.startPlay();
+    R.loadZone('oakhaven', 1120, 780);
+    UI.startPlay();
+    R.startQuest('boots', 0);
+    R.giveItem('boots', 1);
+    R.openNPC(G.npcs.find(n => n.npcId === 'orla'));
+    assert(G.dialogue && G.dialogue.node === 'boots', 'Orla did not open the hand-over');
+    chooseText('I will tell Rooke.');
+    assert(G.flags.boots_delivered === 1, 'the boots were not delivered');
+    eq(G.quests.boots.stage, 1, 'boots stage after Orla');
+    assert(!G.quests.boots.done, 'boots finished before Rooke heard');
+    closeDialogue();
+    R.openNPC(G.npcs.find(n => n.npcId === 'rooke'));
+    assert(G.dialogue && G.dialogue.node === 'boots_done', 'Rooke did not hear about Orla');
+    chooseText('She has them, Rooke.');
+    assert(G.quests.boots.done, 'the boots did not finish at Rooke');
+    closeDialogue();
+
+    R.startQuest('sap', 0);
+    R.giveItem('sap_list', 1);
+    R.resolveSap('burn');
+    eq(G.quests.sap.stage, 1, 'sap stage after the list');
+    assert(!G.quests.sap.done, 'sap finished before Rooke heard');
+    R.openNPC(G.npcs.find(n => n.npcId === 'rooke'));
+    assert(G.dialogue && G.dialogue.node === 'sap_done', 'Rooke did not open the list close');
+    chooseText('Thank you, Rooke.');
+    assert(G.quests.sap.done, 'sap did not finish at Rooke');
+    return 'boots 0→1→done; sap 0→1→done';
+  });
+
+  check('quests: the North Lamp offers both roads and opens caches', () => {
+    R.newGame('Lampproof', 'blade', {}, null);
+    UI.startPlay();
+    R.loadZone('oakhaven', 1410, 450);
+    UI.startPlay();
+    G.flags.gate_open = 1;
+    R.openNPC(G.npcs.find(n => n.npcId === 'harrow'));
+    assert(G.dialogue && G.dialogue.node === 'open', 'Harrow did not open the gate node');
+    choose('lamp');
+    choose(null, 'quest');
+    assert(G.quests.lamp && !G.quests.lamp.done && !G.quests.lamp.closed, 'the lamp task did not start');
+    eq(G.quests.lamp.stage, 0, 'lamp first stage');
+    closeDialogue();
+    G.player.gold = 100;
+    R.loadZone('oakhaven', 1330, 1080);
+    UI.startPlay();
+    R.openNPC(G.npcs.find(n => n.npcId === 'bettany'));
+    assert(G.dialogue && G.dialogue.node === 'first', 'Bettany did not open');
+    choose('lampWax');
+    choose(null, 'quest');
+    assert(G.flags.lamp_light === 1, 'the wax did not light the gate');
+    eq(G.quests.lamp.stage, 1, 'lamp stage after the wax');
+    eq(G.player.gold, 60, 'wax price');
+    closeDialogue();
+    R.openNPC(G.npcs.find(n => n.npcId === 'harrow'));
+    assert(G.dialogue && G.dialogue.node === 'lampTurnin', 'Harrow did not take the light');
+    choose(null, 'quest');
+    assert(G.quests.lamp.done, 'the lamp task did not finish');
+    assert(G.flags.lamp_ward === 1, 'the warden charm is missing');
+    eq(G.player.gold, 135, 'Harrow pays 75 for the light');
+    closeDialogue();
+
+    const caches = [
+      ['oakhaven', 1250, 620], ['depot', 1320, 1120], ['reach', 2590, 1920],
+      ['rootvault', 1310, 1160], ['deepwoods', 2000, 1600], ['mausoleum', 470, 920],
+    ];
+    for (const [zone, x, y] of caches) {
+      R.loadZone(zone, x, y);
+      UI.startPlay();
+      G.player.x = x; G.player.y = y;
+      const target = R.interactTarget();
+      assert(target && target.kind === 'pickup' && target.data.hidden, 'the ward did not reveal the ' + zone + ' cache');
+    }
+    G.flags.lamp_ward = 0;
+    for (const [zone, x, y] of caches) {
+      R.loadZone(zone, x, y);
+      UI.startPlay();
+      G.player.x = x; G.player.y = y;
+      const target = R.interactTarget();
+      assert(!target || !target.data.hidden, 'the ' + zone + ' cache was visible without the ward');
+    }
+
+    R.newGame('Oilproof', 'blade', {}, null);
+    UI.startPlay();
+    R.loadZone('oakhaven', 1810, 1460);
+    UI.startPlay();
+    R.startQuest('lamp', 0);
+    R.openNPC(G.npcs.find(n => n.npcId === 'vosk'));
+    assert(G.dialogue && G.dialogue.node === 'first', 'Vosk did not open');
+    choose('lampOil');
+    chooseText('Take a flask.');
+    assert(G.flags.lamp_light === 1, 'the stolen oil did not light the gate');
+    assert((G.affinity.vosk || 0) === -2, 'stealing the oil did not cost Vosk trust');
+    eq(G.quests.lamp.stage, 1, 'lamp stage after the oil');
+
+    R.newGame('Oilprice', 'blade', {}, null);
+    UI.startPlay();
+    R.loadZone('oakhaven', 1810, 1460);
+    UI.startPlay();
+    R.startQuest('lamp', 0);
+    G.player.gold = 100;
+    R.openNPC(G.npcs.find(n => n.npcId === 'vosk'));
+    choose('lampOil');
+    chooseText('Pay the Factor.');
+    assert(G.flags.lamp_light === 1, 'the bought oil did not light the gate');
+    eq(G.player.gold, 40, 'oil price');
+    eq(G.quests.lamp.stage, 1, 'lamp stage after the bought oil');
+    return 'wax 40 + 75 reward, stage 0→1→done, hidden cache; oil 60 or Vosk 2';
+  });
+
+  check('quests: Harrow asks for the lamp before the Rite', () => {
+    R.newGame('Lampbefore', 'blade', {}, null);
+    UI.startPlay();
+    R.loadZone('oakhaven', 1410, 450);
+    UI.startPlay();
+    R.openNPC(G.npcs.find(n => n.npcId === 'harrow'));
+    assert(G.dialogue && G.dialogue.node === 'first', 'Harrow did not open before the gate');
+    choose('lamp');
+    choose(null, 'quest');
+    assert(G.quests.lamp && !G.quests.lamp.done, 'the lamp did not start before the Rite');
+    eq(G.quests.lamp.stage, 0, 'the lamp starts at stage 0');
+    closeDialogue();
+    R.openNPC(G.npcs.find(n => n.npcId === 'harrow'));
+    assert(G.dialogue && G.dialogue.node === 'lampWaiting', 'Harrow did not wait for the light');
+    closeDialogue();
+    R.g.startPart3();
+    R.openNPC(G.npcs.find(n => n.npcId === 'harrow'));
+    assert(G.dialogue && G.dialogue.node === 'lampClosed', 'Harrow did not close the lamp under the Greening');
+    assert(G.quests.lamp.closed && !G.quests.lamp.done, 'the lamp was not lost under the Greening');
+    return 'before the gate, waiting, then closed';
+  });
+
+  check('quests: the quarry ledger changes the run either way', () => {
+    R.newGame('Ledgerproof', 'blade', {}, null);
+    UI.startPlay();
+    R.loadZone('depot', 460, 720);
+    UI.startPlay();
+    G.flags.mq_stage = 3; G.flags.tobiah_met = 1;
+    G.player.gold = 0;
+    R.openNPC(G.npcs.find(n => n.npcId === 'tobiah'));
+    assert(G.dialogue && G.dialogue.node === 'again', 'Tobiah did not open after the charts');
+    choose('ledger');
+    chooseText('Send it up the shaft.');
+    assert(G.flags.ledger_done === 1 && G.flags.synod_warrant === 1, 'the Synod ledger was not taken');
+    assert(G.quests.ledger && G.quests.ledger.done, 'the ledger task did not finish');
+    eq(G.player.gold, 90, 'the Synod payment');
+    const before = G.player.xp;
+    R.addXp(10);
+    eq(G.player.xp - before, 11, 'the warrant raises XP by 5%');
+    closeDialogue();
+
+    R.newGame('Shareproof', 'blade', {}, null);
+    UI.startPlay();
+    R.loadZone('depot', 460, 720);
+    UI.startPlay();
+    G.flags.mq_stage = 3; G.flags.tobiah_met = 1;
+    R.openNPC(G.npcs.find(n => n.npcId === 'tobiah'));
+    choose('ledger');
+    chooseText('Write it off for the men.');
+    assert(G.flags.worker_share === 1, 'the men did not get their share');
+    assert(!G.flags.synod_warrant, 'the Synod warrant survived the other choice');
+    G.player.gold = 100;
+    assert(R.g.buy('tonic', 10, 1), 'the discounted tonic was not bought');
+    eq(G.player.gold, 91, 'the workers share takes a tenth off');
+    return 'Synod +90/5% XP or workers 10% shop discount';
+  });
+
+  check('quests: the hound at the Flume changes the field', () => {
+    R.newGame('Houndproof', 'blade', {}, null);
+    UI.startPlay();
+    R.loadZone('reach', 2520, 1960);
+    UI.startPlay();
+    G.flags.mq_stage = 2;
+    R.openNPC(G.npcs.find(n => n.npcId === 'tam'));
+    assert(G.dialogue && G.dialogue.node === 'first', 'Tam did not open');
+    choose('hound');
+    choose(null, 'quest');
+    assert(G.quests.hound && !G.quests.hound.done, 'the hound task did not start');
+    const houndSave = JSON.parse(JSON.stringify(R.serialize()));
+    assert(R.restore(houndSave), 'the hound save did not restore');
+    assert(G.quests.hound && !G.quests.hound.done && !G.quests.hound.closed, 'the hound did not survive load');
+    R.openNPC(G.npcs.find(n => n.npcId === 'tam'));
+    assert(G.dialogue && G.dialogue.node === 'waiting', 'Tam did not wait for the hound');
+    closeDialogue();
+
+    R.loadZone('reach', 2380, 1720);
+    UI.startPlay();
+    G.player.x = 2380; G.player.y = 1720;
+    const bed = R.interactTarget();
+    assert(bed && bed.kind === 'houndbed', 'the hound-bed is not interactable');
+    R.interact();
+    assert(G.dialogue && G.dialogue.node === 'houndWait', 'the hound-bed did not open the choice');
+    R.choose(0);
+    assert(G.flags.hound_ward === 1, 'driving the hound off did not grant the ward');
+    assert(G.quests.hound.done, 'the hound task did not finish');
+    closeDialogue();
+
+    const hound = G.enemies.find(e => e.type === 'hound' && !e.dead);
+    assert(hound, 'no field hound to test');
+    for (const en of G.enemies) if (en !== hound) { en.dead = true; en.fade = 2; }
+    G.encounterCd = 0; G.mode = 'play';
+    hound.state = 'idle'; hound.x = G.player.x + 280; hound.y = G.player.y;
+    R.update(0.016);
+    assert(hound.state === 'idle', 'the ward did not shorten the hound notice');
+    G.flags.hound_ward = 0;
+    hound.state = 'idle'; hound.x = G.player.x + 280; hound.y = G.player.y;
+    R.update(0.016);
+    assert(hound.state === 'chase', 'the hound did not notice at 280 without the ward');
+
+    R.newGame('Houndcalm', 'blade', {}, null);
+    UI.startPlay();
+    eq(R.windupTime('hound'), .5, 'the hound wind-up');
+    G.flags.hound_calm = 1;
+    eq(R.windupTime('hound'), .625, 'the calm makes the hound wind-up 25% longer');
+    return 'choice, stage, a 25% shorter notice and 25% longer wind-up';
+  });
+
+  check('quests: the lamp, ledger and hound are marked before they are accepted', () => {
+    R.newGame('Marksproof', 'blade', {}, null);
+    UI.startPlay();
+    G.flags.mq_stage = 2;
+    R.update(0.016);
+    const find = id => G.npcs.find(n => n.npcId === id);
+    eq(find('harrow').questMark, 'side', 'Harrow did not mark the lamp');
+    R.startQuest('lamp', 0);
+    G.flags.lamp_done = 1;
+    R.update(0.016);
+    assert(!find('harrow').questMark, 'Harrow still marks a finished lamp');
+    R.loadZone('reach', 2520, 1960);
+    UI.startPlay();
+    R.update(0.016);
+    eq(find('tam').questMark, 'side', 'Tam did not mark the hound');
+    R.loadZone('depot', 460, 720);
+    UI.startPlay();
+    R.update(0.016);
+    eq(find('tobiah').questMark, 'side', 'Tobiah did not mark the ledger');
+    return 'three pre-start marks, and the lamp mark clears';
+  });
+
+  check('quests: the ledger and hound survive the Greening', () => {
+    R.newGame('Ledgerlate', 'blade', {}, null);
+    UI.startPlay();
+    G.flags.mq_stage = 3; G.flags.tobiah_met = 1;
+    R.g.startPart3();
+    R.loadZone('depot', 460, 720);
+    UI.startPlay();
+    R.openNPC(G.npcs.find(n => n.npcId === 'tobiah'));
+    assert(G.dialogue && G.dialogue.node === 'again', 'Tobiah did not open after the Greening');
+    choose('ledger');
+    chooseText('Send it up the shaft.');
+    assert(G.quests.ledger && !G.quests.ledger.closed, 'the ledger did not survive the Greening');
+    closeDialogue();
+
+    R.newGame('Houndlate', 'blade', {}, null);
+    UI.startPlay();
+    G.flags.mq_stage = 2;
+    R.g.startPart3();
+    R.loadZone('reach', 2520, 1960);
+    UI.startPlay();
+    R.openNPC(G.npcs.find(n => n.npcId === 'tam'));
+    assert(G.dialogue && G.dialogue.node === 'closed', 'Tam did not open the lost-reed node');
+    choose('hound');
+    choose(null, 'quest');
+    assert(G.quests.hound && !G.quests.hound.closed, 'the hound did not survive the Greening');
+    closeDialogue();
+    return 'ledger and hound survive Part Three';
+  });
+
+  check('quests: the Greening closes the Oakhaven tasks, not completes them', () => {
+    R.newGame('Greeningproof', 'blade', {}, null);
+    UI.startPlay();
+    R.startQuest('reed', 0);
+    R.startQuest('tomas', 0);
+    R.startQuest('bees', 0);
+    R.startQuest('lamp', 0);
+    R.g.startPart3();
+    for (const id of ['reed', 'tomas', 'bees', 'lamp']) {
+      assert(G.quests[id] && G.quests[id].closed, id + ' was not closed by the Greening');
+      assert(!G.quests[id].done, id + ' was marked complete by the Greening');
+    }
+    assert(G.flags.sideq_closed === 1 && G.flags.lamp_closed === 1, 'the Greening did not set the closure flags');
+    const rows = R.journalList();
+    eq(rows.filter(r => r.closed).length, 4, 'closed tasks in the journal');
+    return 'reed/tomas/bees/lamp closed, not completed';
+  });
+
+  check('journal: the chronicle is first and tasks follow in story order', () => {
+    R.newGame('Journalproof', 'blade', {}, null);
+    UI.startPlay();
+    R.startQuest('reed', 0);
+    R.startQuest('boots', 0);
+    R.startQuest('lamp', 0);
+    const rows = R.journalList();
+    assert(rows.length >= 4, 'journal rows missing');
+    eq(rows[0].id, 'mq', 'the chronicle is not first');
+    assert(rows[0].kind === 'Chronicle', 'the first row is not the chronicle');
+    assert(rows.slice(1).every(r => r.kind === 'Side'), 'a task was ordered into the chronicle');
+    const lamp = rows.find(r => r.id === 'lamp');
+    assert(lamp && lamp.stage === 0, 'the lamp row lost its stage');
+    return rows.length + ' rows, chronicle first';
+  });
+
+  check('crowd: Oakhaven keeps morning, market, dusk and night routes', () => {
+    R.newGame('Crowdproof', 'blade', {}, null);
+    UI.startPlay();
+    G.world.tod = .55;
+    R.update(0.016);
+    const hob = G.crowd.find(c => c.name === 'Hob the carter');
+    assert(hob && hob.routeKey === 'afternoon', 'Hob did not take the afternoon route at 13:12');
+    assert(hob.routes && hob.routes.morning && hob.routes.night, 'Hob has no four-bucket route');
+    G.world.tod = .88;
+    R.update(0.016);
+    assert(hob.routeKey === 'night', 'Hob did not take the night route');
+    eq(R.hourBucket(), 'night', 'hour bucket at 21:07');
+    const c = G.crowd[1];
+    G.player.x = c.x; G.player.y = c.y;
+    const before = c.lineIdx;
+    R.openNPC(c);
+    assert(c.lineIdx === (before + 1) % c.lines.length, 'the crowd line did not advance in order');
+    closeDialogue();
+    assert(R.crowdLine() != null, 'the crowd did not speak an ambient line');
+    return 'four buckets, hour line, ordered repeats';
+  });
+
   // ---------------------------------------------------------------- saves
   const baseSave = over => Object.assign({
     v: 1, name: 'Old Wren', calling: 'blade', look: {}, level: 4, xp: 10, points: 1, gold: 9,
@@ -353,6 +690,48 @@
       'player at [' + G.player.x + ',' + G.player.y + '], expected [' + x + ',' + y + ']');
     eq(G.mode, 'play', 'mode');
   };
+
+  check('saves: restoring a Part Three save does not overwrite the stored save', () => {
+    const key = 'octave.resonance.save.v1';
+    const save = baseSave({
+      v: 2, flags: { part3: 1 }, quests: { reed: { stage: 0 }, lamp: { stage: 1 } },
+      zone: 'reach', x: 1900, y: 2600, world: { tod: .99, day: 9, taken: {}, cleared: {} },
+      codex: [], unlocked: ['reach'],
+    });
+    localStorage.setItem(key, 'sentinel');
+    assert(R.restore(save), 'restore returned false');
+    eq(localStorage.getItem(key), 'sentinel', 'restore wrote a partial save');
+    eq(G.zoneKey, 'reach', 'restored zone');
+    eq(G.world.day, 9, 'restored day');
+    assert(Math.abs(G.world.tod - .99) < 1e-6, 'restored time of day');
+    assert(G.unlocked.includes('reach'), 'restored unlock');
+    assert(G.quests.reed.closed && !G.quests.reed.done, 'closed task');
+    return 'restore leaves the stored save alone and restores the world';
+  });
+
+  check('quests: a Part Three save closes unfinished side tasks on load', () => {
+    const save = baseSave({ v: 2, flags: { part3: 1 }, quests: { reed: { stage: 0 }, lamp: { stage: 1 } } });
+    assert(loadSave(save), 'load() returned false');
+    assert(G.quests.reed.closed && G.quests.lamp.closed, 'the restore did not close the tasks');
+    assert(!G.quests.reed.done && !G.quests.lamp.done, 'the restore completed the tasks');
+    return 'restore closes, never completes';
+  });
+
+  check('quests: closed tasks survive a save roundtrip and refuse new stages', () => {
+    R.newGame('Closedproof', 'blade', {}, null);
+    UI.startPlay();
+    R.startQuest('reed', 0);
+    R.g.startPart3();
+    const data = JSON.parse(JSON.stringify(R.serialize()));
+    assert(data.quests && data.quests.reed && data.quests.reed.closed, 'serialize dropped the closed task');
+    assert(R.restore(data), 'restore() returned false');
+    assert(G.quests.reed.closed && !G.quests.reed.done, 'the closed task did not survive the roundtrip');
+    R.stageQuest('reed', 1);
+    eq(G.quests.reed.stage, 0, 'a closed task took a later stage');
+    R.startQuest('reed', 0);
+    assert(!G.quests.reed.done, 'a closed task was reopened');
+    return 'closed persisted; stage and restart refused';
+  });
 
   check('save: v1 early deepgrove stays in deepgrove', () => {
     assert(loadSave(baseSave({ quests: { mq: { stage: 0 } }, flags: {} })), 'load() returned false');

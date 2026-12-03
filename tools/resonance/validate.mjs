@@ -50,7 +50,11 @@ const treeNames = new Set(Object.keys(trees));
 const quests = C.QUESTS || {};
 
 // ---------------------------------------------------------------- dialogue graph
-const stub = { flag: () => false, has: () => false, hasItem: () => false };
+const stub = {
+  flag: () => false, has: () => false, hasItem: () => false,
+  quest: () => 0, questActive: () => false, questDone: () => false,
+  pay: () => false, buy: () => false,
+};
 for (const [treeName, tree] of Object.entries(trees)) {
   check(tree && typeof tree === 'object', `dialogue ${treeName}: not an object`);
   if (!tree || typeof tree !== 'object') continue;

@@ -265,6 +265,9 @@ RES.WORLD = (function () {
     // Tomas's timber wagon and the chalked iron-bough
     prop(z, 'cart', C.WAGON.pos[0], C.WAGON.pos[1], { solid: true, radius: 52, name: C.WAGON.name });
     z.interact.push({ kind: 'wagon', x: C.WAGON.pos[0], y: C.WAGON.pos[1], r: 84, data: C.WAGON });
+    // the old hound-bed, north of the Flume crossing; Old Tam sends you here
+    z.interact.push({ kind: 'houndbed', x: 2380, y: 1720, r: 70 });
+    prop(z, 'houndbed', 2380, 1720, { name: 'The old hound-bed', seed: 918 });
     tree(z, C.BOUGH.pos[0], C.BOUGH.pos[1], 'oak', 1.18, 3050);
     z.interact.push({ kind: 'bough', x: C.BOUGH.pos[0], y: C.BOUGH.pos[1], r: 82, data: C.BOUGH });
     prop(z, 'scree', C.SCREE.pos[0], C.SCREE.pos[1], { name: C.SCREE.name, seed: 417 });
