@@ -1,0 +1,42 @@
+name: Push Night Six
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: Base URL serving the Night Six bundle chunks
+        required: true
+      chunks:
+        description: Number of chunks
+        required: true
+        default: "23"
+
+permissions:
+  contents: write
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Assemble bundle and merge Night Six
+        env:
+          BASE_URL: ${{ inputs.base_url }}
+          CHUNKS: ${{ inputs.chunks }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          : > night6.bundle
+          i=0
+          while [ "$i" -lt "$CHUNKS" ]; do
+            n=$(printf '%02d' "$i")
+            curl -fsSL --retry 10 --retry-all-errors --retry-delay 3 --connect-timeout 20 "$BASE_URL/night6.bundle.$n" -o "part.$n"
+            cat "part.$n" >> night6.bundle
+            i=$((i + 1))
+          done
+          git init push-repo
+          cd push-repo
+          git fetch --no-tags "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" main:workflow-main
+          git fetch --no-tags ../night6.bundle main:night-six
+          git checkout night-six
+          git -c user.name='dribblejerp-KlunkDunker' -c user.email='dribblejerp@gmail.com' merge --no-edit -s ours workflow-main -m 'Merge Night Six into main'
+          git push "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:main
