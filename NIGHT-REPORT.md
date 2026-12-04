@@ -1,6 +1,6 @@
 # Resonance — Night One and Night Two report
 
-**Session:** 29 November 2026, overnight builder
+**Session:** 29 November – 4 December 2026, overnight build and later passes
 **Worktree:** `fresh-clone-final`
 **Scope:** Night One packets 0–9; Night Two M2.1–M2.5 and close-out; M3 baseline combat audit, M3.1 contract repair, M3.2 owed-contract completion and the later M3.3–M3.7 passes. The overnight build made no commit, push, merge, deploy, reset, clean, checkout, or pull request; the M3 close-out was committed on the feature branch and merged into local main afterwards, with no push or deployment.
 
@@ -10,8 +10,9 @@
 - Night Two packets completed: **M2.1, M2.2, M2.3, M2.4, M2.5, close-out**.
 - M3 baseline audit, M3.1 contract repair, M3.2 owed-contract completion and the M3.3–M3.7 passes are recorded; no damage numbers were tuned. The audit and repair record are in [`M3-COMBAT-AUDIT.md`](M3-COMBAT-AUDIT.md).
 - Packet 8’s guest-side battle control was the open co-op gap. The follow-up section below implements it and records a passing two-tab host/guest smoke test.
+- **Public PeerJS co-op retest, 4 December 2026:** host/join, guard in a view-only shared battle, and reconnect passed in the first pair of independent browser contexts. A second pair extended the guest actions to ability, attack, and song: the ability command passed and was logged, though its heal was not measured; attack and song resolved on the host but their host log lines were missing, likely because of the post-push log trim. See the canonical “Public PeerJS follow-up” section below. The physical two-device/two-phone gate remains untested.
 - Packet 6 found the 100% render-scale cost but **did not produce a new optimization**; the existing opt-in adaptive path was measured instead.
-- Release candidate ready: **no**. Book One is finishable and the code/content checks pass, and co-op guest battle control is now verified; 100% render scale remains below 60 FPS on the cloud software canvas.
+- Release candidate ready: **no**. Book One is finishable and the code/content checks pass, and co-op guest battle control plus the public PeerJS guard/reconnect paths and the ability command/log are verified between browser contexts; the ability’s heal is unmeasured, attack and song effects work but their host log lines fail, and 100% render scale remains below 60 FPS on the cloud software canvas.
 - The overnight work was preserved uncommitted. The M3 close-out is committed on the feature branch and merged into local main; no push or deployment occurred.
 - **M4 town-life pass, 3 December:** complete. Oakhaven’s crowd keeps four hourly routes and short repeatable lines; three new side quests join the four earlier Resonance quests in one journal; the Greening now closes the Oakhaven tasks instead of marking them complete. No new zone, dependency, calling or external art. The content validator, syntax checks and harness all pass; the journal UI was not pixel-reviewed in a browser.
 
@@ -269,7 +270,31 @@ Same-device co-op over the bundled BroadcastChannel path, two browser tabs:
 - Guest left; host reported `connected: false`; guest rejoined the same room; host and guest both reported connected and host/guest actors again: **pass**.
 - Shared battle (Night One run): the host was in `mode: battle` at round 1, while the guest stayed `mode: play`, `hostBattle: null`, no battle banner. That was a **failed/limited** item at the time. It is superseded by the follow-up below, where the guest joins the battle as a party member and commands their own turns.
 
-The public PeerJS broker was not tested; same-device BroadcastChannel was used deliberately so the test had no network dependency. The transport itself was not rewritten.
+The public PeerJS broker was not used in that first smoke; same-device BroadcastChannel was used deliberately so the test had no network dependency. It was separately re-tested on 4 December 2026 between two independent browser contexts over the public broker and is recorded below. The transport itself was not rewritten.
+
+### Public PeerJS follow-up — 4 December 2026
+
+Two independent Chromium contexts in the cloud browser, using the active preview owner’s storage state. That copied state included unrelated cookies; the test itself only navigated the preview pages and used the public PeerJS WebSocket. No `NET19.configure()` override for broker or ICE. Host/guest were driven through `RES.NET.host()`/`join()`, not the Together lobby buttons.
+
+- **Public broker:** both pages opened `wss://0.peerjs.com/peerjs?key=peerjs`; host `PublicHost` created code `93KS7F`, guest `PublicGuest` joined. Both connected, with no page or console errors; that final run did not record its join duration.
+- **Shared battle (guard):** host started a real `Cacophony Hound` battle. Its party contained `PublicHost` (120 HP) and `p_guest` `PublicGuest` (120 HP); the guest received a view-only battle at round 1. After the host guarded through its turn, the guest became active at 2.8 s. `RES.GAME.battleCommand('guard')` changed the guest notice to `You set your guard.` (phase `waiting`), and the host log recorded `PublicGuest sets their guard.`: **pass**.
+- **Guest ability:** new contexts `HFBY8J`. The guest was `PublicGuest` as a level-1 `cantor` with `tending_chorus` and the `tending` song. `RES.GAME.battleCommand('ability')` on the guest’s turn produced `You call on Tending Chorus.` and the host log recorded `PublicGuest uses Tending Chorus.`: **pass for the command and log; its heal was not measured**.
+- **Guest attack:** new contexts `B59T2G`, four 300-HP hounds. `RES.GAME.battleCommand('attack')` followed by `RES.GAME.battleTarget('f0')` hit on the host: `f0` fell from 300 to 284 HP. The host log did **not** contain `PublicGuest strikes Cacophony Hound.` **New failure.**
+- **Guest song:** the same `B59T2G` battle on the next guest turn. `RES.GAME.battleSong('tending')` produced `You sing Tending Note.` on the guest and healed the host’s party (player 117→120 HP; guest 60→69 HP). The host log did **not** contain `PublicGuest sings Tending Note.` **New failure.**
+- **Likely cause:** `battleAction` pushes the action line and then trims a full log from the end (`js/resonance/game2d.js:2671`). A full log would lose the line that was just added. Ability was seen because the log was not full at that moment; attack and song were absent after resolution. The exact sampling moment of each drop was not captured. Command delivery and effects pass; host-log visibility fails.
+- **Local test:** `test/coop.test.js` now expects `RES.GAME.G.mode === 'battle'`, `battle.viewOnly`, and a hidden `coop-battle` banner in the normal, reconnect, and late-join scenarios. It was **not run**: local Chromium cannot launch (`libglib-2.0.so.0` missing) and `DISPLAY` is unset, while the test requires a headed browser.
+- **Reconnect:** forcing the guest data-channel link closed raised `reconnects` from 0 to 1 and `lost` to 1; both sides reconnected, and host and guest stayed in the same round-1 battle (`PublicHost` host `battle`/`think`; guest `viewOnly` `battle`/`think`). `RES.NET.hostBattle()` still held round 1: **pass**.
+- **Banner:** the `coop-battle` banner was hidden because `tickCoop` only shows it when `G.mode !== 'battle'`; the guest had the view-only battle UI instead. `test/coop.test.js` has been updated to that contract, but it was not run: local Chromium cannot launch without `libglib-2.0.so.0`, and the test needs a headed browser with `DISPLAY`.
+- **Gate:** the physical two-device/two-phone roadmap M5 gate remains outstanding. This was a two-context cloud-browser test, not two physical devices.
+- **Not tested:** physical phones, two real devices, mobile network changes, or a screen reader.
+
+![Public PeerJS guest battle](screenshots/night6/coop-public-battle-guest.png)
+
+The guest’s view after reconnect: round 1, both party bars, and the Cacophony turn order; the banner is absent while the guest is in the view-only battle.
+
+![Public PeerJS guest after attack and song](screenshots/night6/coop-public-battle-guest-actions.png)
+
+The same view-only contract after the guest’s attack and song: the host resolved both effects, but the host log lines are missing; this image is not proof that the host saw the action names.
 
 ## Packet 9 — release hygiene and morning report
 
@@ -286,7 +311,8 @@ Updated `README.md` with the current status, complete controls, v1/v2 save behav
 | Save migration | v1 → v2 in browser | pass |
 | Boss phases | four synthetic phase triggers + counters | pass |
 | Phone | 360×640 dialogue/battle/menu | DOM checks pass; no physical phone |
-| Co-op | host/guest/pack/reconnect/battle | presence, pack, reconnect pass; guest battle control implemented and smoke-tested below |
+| Co-op (same device) | host/guest/pack/reconnect/battle | presence, pack, reconnect pass; guest battle control implemented and smoke-tested below |
+| Co-op (public PeerJS) | two contexts; join, shared battle, guest guard, ability, attack/song, reconnect | guard/reconnect pass; ability command/log pass, heal unmeasured; attack/song effects pass but host log lines fail; no two physical devices |
 | Performance | frame-time sampling | table above; 100% below 60 FPS |
 
 ### Files changed this session
@@ -308,7 +334,7 @@ Existing uncommitted files were preserved; no reset, clean, checkout, commit, pu
 ### Known failures / limitations
 
 - 100% render scale is below 60 FPS on the cloud software canvas (Oakhaven 40.7, Whisper-Grove 42.1, boss battle 48.4). 0.7× holds 60; adaptive is opt-in and does not fully recover Oakhaven/Grove in this sample.
-- Co-op battle control is host-authoritative. The guest can attack, guard, use their calling ability, and sing on their turn; items and flee remain host-side. Attack and guard were exercised in the two-tab smoke; song and ability paths are implemented but were not part of that smoke. The public PeerJS path was not re-tested.
+- Co-op battle control is host-authoritative. The guest can attack, guard, use their calling ability, and sing on their turn; items and flee remain host-side. Attack and guard were exercised in the two-tab smoke; song and ability paths are implemented but were not part of that smoke. A separate public PeerJS two-context check passed on 4 December 2026 (canonical section above): guard and reconnect passed; the guest was view-only with no banner; the ability command passed and was logged, but its heal was not measured; attack and song effects passed. **New failure:** attack and song host log lines are missing, likely because of the post-push log trim at `js/resonance/game2d.js:2671`, so the host sees the damage/heal but not the action name. `test/coop.test.js` now expects the view-only battle and no banner; it was not run because local Chromium cannot launch without `libglib-2.0.so.0` and the test needs a headed browser. The physical two-device/two-phone roadmap gate remains outstanding.
 - The route and boss proofs used API-driven test setups and accelerated battles. They prove reachability and phase logic, not a normal-difficulty no-consumable win.
 - The preview host’s `manifest.webmanifest` 403 remains.
 - Main codex beats erased by a pre-M2.4 load are rebuilt from the `mq` stage. Side entries are recovered only when their ids still exist in the old `unlocked` array; a save already resaved by the old filter cannot recover them.
@@ -381,7 +407,7 @@ Smoke test: same-device BroadcastChannel co-op, two tabs, a real `startBattle` a
 - HP sync: host guest actor 67 == battle guest member 67 == guest's own player 67, with level 3, max HP 88 and 60 voice still in place: pass.
 - No page errors or console errors; only the known 403 fetches were filtered. The test chronicle used the host and guest save keys, and the previous localStorage values were restored (both absent before the test).
 
-Not part of this smoke: song and ability commands were implemented but not exercised end-to-end; items and flee stay host-side; the public PeerJS path was not re-tested; no human balance pass was done. The guest's song cost uses the base cost, not the guest's own skill/charm discounts.
+Not part of this smoke: song and ability commands were implemented but not exercised end-to-end here; items and flee stay host-side; no human balance pass was done. The public PeerJS path is recorded once in the canonical 4 December section above: guard and reconnect passed; the ability command/log passed and its heal was not measured; attack/song resolved their effects but their host log lines failed. The guest's song cost uses the base cost, not the guest's own skill/charm discounts.
 
 ### Night Two — M2.4 codex and journal
 
@@ -534,13 +560,13 @@ Still open after M3.5: calling-specific story solutions in at least three main-s
 **Complete (3 December 2026).** No new zones, dependencies, callings, endings, named characters or external art were added. The packet is the M4 exit the roadmap asks for: a player who ignores the main story for an hour has something to do and something to remember.
 
 - **Hourly crowd.** Oakhaven’s five ambient speakers — Reeve Sable, Hetty Bram, Hob the carter, Meg the fishwife and the porter — have routes for morning (5–11), afternoon (11–17), evening (17–21) and night (21–5). On each route change they walk to a new point, and each keeps three short lines that rotate in order when the player speaks to them. The hour comes from `G.world.tod` in 30-second real-time units, so the town changes through a normal day rather than standing still. `CROWD_ROUTES` is authored next to the zone data and the validator checks every bucket has at least two in-zone points.
-- **Three new tasks, each with one decision and a play-changing reward** (the Ledger and the Hound each offer two mutually exclusive outcomes).
+- **Three new tasks, each with one choice and a play-changing reward.**
   - *The North Lamp* (`lamp`): Harrow asks for it as soon as you meet him, before the Rite, and again before he opens the gate; the Greening has put the gate-lamp out. Bettany will sell wax for 40 sovereigns, or Vosk will take 60 for a flask (or let you steal one at a −2 affinity cost); either lights the gate. Harrow pays 75 sovereigns and grants the Warden’s Charm (`lamp_ward`), which reveals hidden caches — six are in place and invisible without it, including new caches in Oakhaven and Depot. The harness checks all six with and without the charm, and Harrow’s waiting and lost states.
-  - *The Quota Ledger* (`ledger`): Tobiah’s honest books, offered in Depot Three and still available after the Greening. Stealing them for the Synod pays 90 sovereigns and grants a warrant for +5% experience; writing off a share for the quarry-men pays nothing and makes every shop price 10% lower for the rest of the run (`worker_share`). The choice is irreversible and the other reward never appears.
-  - *The Hound at the Flume* (`hound`): Old Tam’s hound is old, deaf and full of static, and the hound-bed remains after the Greening. Driving it off grants the ward (`hound_ward`) and makes every field hound notice the player at 75% of its usual range — enough to stand at the edge of a wind-up and walk away. Sitting with it instead teaches the old way of waiting (`hound_calm`), and the next hound that winds up holds 25% longer before it strikes. The hound-bed is a new interaction in the Reach; the choice happens in the story card before the hound is ever a battle enemy.
+  - *The Quota Ledger* (`ledger`): Tobiah’s honest books, offered in Depot Three and still available after the Greening. Stealing them for the Synod pays 90 sovereigns and 90 XP (95 with the warrant it grants, +5% experience after that); writing them off for the quarry-men refuses the Synod’s payment, earns no boon, and costs a little Vosk regard. The choice is irreversible and the other reward never appears.
+  - *The Hound at the Flume* (`hound`): Old Tam’s hound is old, deaf and full of static, and the hound-bed remains after the Greening. Driving it off is a no-boon memory of the old pack. Sitting with it instead is the one reward (`hound_calm`): 90 XP, and the next hound that winds up holds 25% longer before it strikes. The hound-bed is a new interaction in the Reach; the choice happens in the story card before the hound is ever a battle enemy.
 - **Earlier task repair.** Rooke and Orla no longer finish *A Dead Boy’s Boots* early. Orla takes the boots, hands over 8 sovereigns and tells you to see Rooke; the task closes at Rooke, who pays 60 XP. Rooke now hears the sap list instead of resolving it himself; the task closes when he has heard what happened. The Greening sets `closed` on `reed`, `tomas`, `bees` and `lamp` instead of marking them `done`; closed tasks show in the journal as lost under the Greening and cannot be advanced or restarted. A Part Three save closes unfinished Oakhaven tasks on load.
 - **One journal.** `journalList()` returns the chronicle first, then every task, grouped as “The main chronicle” and “Tasks”, with kept and lost counts, the Greening’s closure note and its stage objective. The journal recap still leads the page.
-- **Harness.** 89/89 checks pass. New checks cover the boots 0→1→done hand-off and the sap 0→1→done hand-off, the lamp offered before the Rite and its waiting/lost states, both the 40-sovereign wax and 60-sovereign or stolen oil, all six caches with and without the charm, the ledger’s +90/5% XP or 10% shop discount, and the hound’s story choice, ward notice, calm wind-up, save/load restoration and 25% shorter notice, the three pre-start side markers, the Ledger and Hound staying available after Part Three, and a Part Three restore leaving the stored save, zone, world time/day, codex and unlocks alone. They also pin the Greening close, the chronicle-first order and Oakhaven’s four crowd buckets, hour line and ordered repeats. The content validator now checks quest starts and `CROWD_ROUTES`; the graph is 11 quests over 203 dialogue nodes.
+- **Harness.** 89/89 checks pass. New checks cover the boots 0→1→done hand-off and the sap 0→1→done hand-off, the lamp offered before the Rite and its waiting/lost states, both the 40-sovereign wax and 60-sovereign or stolen oil, all six caches with and without the charm, the ledger’s 90 sovereigns and 95 XP with its warrant, its no-boon write-off and one Vosk regard, and the hound’s story choice, calm wind-up (90 XP), save/load restoration and no-boon drive-off, the three pre-start side markers, the Ledger and Hound staying available after Part Three, and a Part Three restore leaving the stored save, zone, world time/day, codex and unlocks alone. They also pin the Greening close, the chronicle-first order and Oakhaven’s four crowd buckets, hour line and ordered repeats. The content validator now checks quest starts and `CROWD_ROUTES`; the graph is 11 quests over 203 dialogue nodes.
 - **Limitation.** The journal grouping, closed styling and “Look into the hound-bed” prompt were checked by syntax and API only; the browser page and the journal layout were not pixel-reviewed in this pass.
 
 ## Definition-of-done status
@@ -551,6 +577,6 @@ Still open after M3.5: calling-specific story solutions in at least three main-s
 - [x] v1 save migrates
 - [x] each of the four bosses has a distinct phase and answer
 - [x] phone viewport usable in DOM checks
-- [x] co-op reported as pass, blocked, or failed with evidence — transport/pack/reconnect pass; guest battle control added and smoke-tested above
+- [x] co-op reported as pass, blocked, or failed with evidence — transport/pack/reconnect/guard pass; ability command/log pass, heal unmeasured; attack/song effects pass but host log lines fail; guest view-only path updated but local test not run
 - [x] `NIGHT-REPORT.md` complete
 - [x] no push or deployment happened (the later M3 close-out was merged into local main)

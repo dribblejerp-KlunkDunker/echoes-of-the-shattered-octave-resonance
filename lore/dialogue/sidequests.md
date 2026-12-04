@@ -602,7 +602,7 @@ These are the three tasks added with the crowd-hour pass. This is an **excerpt**
 
 > Every load that leaves this quarry is signed twice: once by the Synod's tallyman and once by the men who cut it. The numbers do not agree, and I have been carrying the difference in my head for a month.
 >
-> If the Synod gets this, they will pay me for it and every man on the pumps will answer for the shortfall. If I write it off, the men keep their bonus and the Synod never knows. What would you do?
+> If the Synod gets this, they will pay me for it and every man on the pumps will answer for the shortfall. If I write it off, the Synod never pays me, the men keep their places, and every shop in the Reach will charge me full price. What would you do?
 
 - Send it up the shaft.
 - Write it off for the men.
@@ -610,9 +610,9 @@ These are the three tasks added with the crowd-hour pass. This is an **excerpt**
 
 #### tobiah · ledgerDone
 
-> Then it is our ledger. The men keep their bonus, and the Synod can count its own loads.
+> Then it is the Synod's ledger. Ninety sovereigns in my hand, and a warrant with my name spelled right for once.
 >
-> I will keep the pumps running. It is what I am good for.
+> The men will not know I was the one. That is the price, and I have paid it.
 
 
 ### The Hound at the Flume
@@ -650,7 +650,7 @@ These are the three tasks added with the crowd-hour pass. This is an **excerpt**
 
 #### tobiah · ledgerDone (quarry-men)
 
-> Then it is our ledger. The men keep their bonus, and the Synod can count its own loads.
+> Then it is our ledger. The Synod never pays me, the men keep their places, and every shop in the Reach will charge me full price.
 >
 > I will keep the pumps running. It is what I am good for.
 

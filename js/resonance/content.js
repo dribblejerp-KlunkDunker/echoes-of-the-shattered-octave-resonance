@@ -1623,15 +1623,15 @@ RES.CONTENT = (function () {
         ],
       },
       ledger: {
-        text: 'Every load that leaves this quarry is signed twice: once by the Synod\'s tallyman and once by the men who cut it. The numbers do not agree, and I have been carrying the difference in my head for a month.\n\nIf the Synod gets this, they will pay me for it and every man on the pumps will answer for the shortfall. If I write it off, the men keep their bonus and the Synod never knows. What would you do?',
+        text: 'Every load that leaves this quarry is signed twice: once by the Synod\'s tallyman and once by the men who cut it. The numbers do not agree, and I have been carrying the difference in my head for a month.\n\nIf the Synod gets this, they will pay me for it and every man on the pumps will answer for the shortfall. If I write it off, the Synod never pays me, the men keep their places, and every shop in the Reach will charge me full price. What would you do?',
         choices: [
           { t: 'Send it up the shaft.', to: 'ledgerDone', tag: 'quest', do: g => { g.startQuest('ledger', 0); g.finishQuest('ledger'); g.flag('ledger_done', 1); g.flag('synod_warrant', 1); g.gold(90); g.xp(90); } },
-          { t: 'Write it off for the men.', to: 'ledgerDone', tag: 'quest', do: g => { g.startQuest('ledger', 0); g.finishQuest('ledger'); g.flag('ledger_done', 1); g.flag('worker_share', 1); g.affinity('vosk', -1); g.xp(60); } },
+          { t: 'Write it off for the men.', to: 'ledgerDone', tag: 'quest', do: g => { g.startQuest('ledger', 0); g.finishQuest('ledger'); g.flag('ledger_done', 1); g.affinity('vosk', -1); } },
           { t: 'Not yet.', to: null },
         ],
       },
       ledgerDone: {
-        text: (g) => g.flag('synod_warrant') ? 'Then it is the Synod\'s ledger. Ninety sovereigns in my hand, and a warrant with my name spelled right for once.\n\nThe men will not know I was the one. That is the price, and I have paid it.' : 'Then it is our ledger. The men keep their bonus, and the Synod can count its own loads.\n\nI will keep the pumps running. It is what I am good for.',
+        text: (g) => g.flag('synod_warrant') ? 'Then it is the Synod\'s ledger. Ninety sovereigns in my hand, and a warrant with my name spelled right for once.\n\nThe men will not know I was the one. That is the price, and I have paid it.' : 'Then it is our ledger. The Synod never pays me, the men keep their places, and every shop in the Reach will charge me full price.\n\nI will keep the pumps running. It is what I am good for.',
         next: null,
       },
     },
@@ -1741,7 +1741,7 @@ RES.CONTENT = (function () {
       houndWait: {
         text: 'The hound-bed is a hollow in the common, pressed flat by a hundred years of dogs, and the hound is lying in it with its head on its paws. It looks at you and does not stand.\n\nIt is thin. It is not afraid. A stone in your hand would be enough, and a hare would be a different answer.',
         choices: [
-          { t: 'Drive it off with a stone.', to: null, tag: 'quest', do: g => { g.flag('hound_ward', 1); g.flag('hound_done', 1); g.finishQuest('hound'); g.xp(90); g.say('The hound takes the stone and goes down the common without a sound, and does not look back.'); } },
+          { t: 'Drive it off with a stone.', to: null, tag: 'quest', do: g => { g.flag('hound_done', 1); g.finishQuest('hound'); g.say('The hound takes the stone and goes down the common without a sound, and does not look back.'); } },
           { t: 'Leave it the hare.', to: null, tag: 'quest', do: g => { g.flag('hound_calm', 1); g.flag('hound_done', 1); g.finishQuest('hound'); g.xp(90); g.say('The hound eats, and then it follows you to the road, and stops at the stones as if it had come to an understanding.'); } },
           { t: 'Not yet.', to: null },
         ],

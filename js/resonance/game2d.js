@@ -41,6 +41,9 @@ RES.GAME = (function () {
     npcs: [], crowd: [], enemies: [], companion: null,
     projectiles: [], telegraphs: [], decals: [], activeLights: [], floaters: [],
     flags: {}, quests: {}, affinity: {}, unlocked: [], codex: [], inv: {}, equip: {},
+    // The title screen paints its pickups before any chronicle exists; skills
+    // must be an object from the first frame, not only after newGame/load.
+    skills: {}, cooldowns: {},
     meta: { playtime: 0, kills: 0, deaths: 0 }, lastLamp: { zone: 'oakhaven', x: 1500, y: 1140 },
     dialogue: null, hitstop: 0, castLock: 0, fade: 0, boss: null, bossActive: false, bossBar: false,
     input: { up: false, down: false, left: false, right: false, aimX: 1500, aimY: 1200, attack: false, heavy: false, guard: false, dodge: false, lock: false },
@@ -590,7 +593,7 @@ RES.GAME = (function () {
     heal(n) { if (!G.player) return; G.player.hp = Math.min(G.player.maxHp, G.player.hp + n); E.floatText(G.player.x, G.player.y - 60, '+' + n, '#b6e59a', 'heal'); E.burst(G.player.x, G.player.y - 40, 10, { col: '#b6e59a', glow: true, life: .8, speed: 40 }); },
     buy(id, price, n) {
       n = n || 1;
-      const cost = Math.round(price * n * (G.flags.worker_share ? .9 : 1));
+      const cost = Math.round(price * n);
       if (G.player.gold < cost) { toast('Not enough sovereigns.', 'bad'); return false; }
       G.player.gold -= cost; giveItem(id, n); return true;
     },
@@ -1056,7 +1059,7 @@ RES.GAME = (function () {
     const hush = G.skills.s_narrow && (p.narrowT || 0) > 0 ? .55 : 1;
     if (en.state === 'idle') {
       en.speed = 0;
-      if (dd < (d.aggro || 240) * 1.4 * hush * (G.flags.hound_ward ? .75 : 1)) { en.state = 'chase'; sfx('tell'); }
+      if (dd < (d.aggro || 240) * 1.4 * hush) { en.state = 'chase'; sfx('tell'); }
       else {
         en.wanderT = (en.wanderT || 0) - dt;
         if (en.wanderT <= 0) { en.dir = [rand(-1, 1), rand(-1, 1)]; en.wanderT = rand(1.6, 4); }
@@ -3498,7 +3501,7 @@ RES.GAME = (function () {
     const list = [];
     for (const it of G.zone.interact) {
       if (it.kind !== 'pickup' || it.taken) continue;
-      if (it.hidden && !(G.skills.h_lamp || G.flags.lamp_ward)) continue;
+      if (it.hidden && !((G.skills && G.skills.h_lamp) || G.flags.lamp_ward)) continue;
       const icon = E_icons[it.data.item] || E_icons.herb;
       list.push({ x: it.x, y: it.y, icon, seed: it.x });
     }

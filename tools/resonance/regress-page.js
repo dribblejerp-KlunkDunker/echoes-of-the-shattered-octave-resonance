@@ -475,20 +475,27 @@
     return 'before the gate, waiting, then closed';
   });
 
-  check('quests: the quarry ledger changes the run either way', () => {
+  check('quests: the quarry ledger keeps one Synod reward', () => {
     R.newGame('Ledgerproof', 'blade', {}, null);
     UI.startPlay();
     R.loadZone('depot', 460, 720);
     UI.startPlay();
     G.flags.mq_stage = 3; G.flags.tobiah_met = 1;
-    G.player.gold = 0;
+    G.player.gold = 0; G.player.level = 60; G.player.xp = 0;
     R.openNPC(G.npcs.find(n => n.npcId === 'tobiah'));
     assert(G.dialogue && G.dialogue.node === 'again', 'Tobiah did not open after the charts');
     choose('ledger');
+    assert(!/bonus/i.test(C.DIALOGUES.tobiah.nodes.ledger.text), 'the ledger still promises a bonus');
+    assert(/full price/i.test(C.DIALOGUES.tobiah.nodes.ledger.text), 'the ledger does not state the no-boon shop cost');
     chooseText('Send it up the shaft.');
+    const synodClosing = C.DIALOGUES.tobiah.nodes.ledgerDone.text({ flag: id => G.flags[id] });
+    assert(/Synod/.test(synodClosing), 'the Synod close lost the Synod ledger');
+    assert(!/bonus/i.test(synodClosing), 'the Synod close promises a bonus');
     assert(G.flags.ledger_done === 1 && G.flags.synod_warrant === 1, 'the Synod ledger was not taken');
+    assert(!G.flags.worker_share, 'the removed workers share returned');
     assert(G.quests.ledger && G.quests.ledger.done, 'the ledger task did not finish');
     eq(G.player.gold, 90, 'the Synod payment');
+    eq(G.player.xp, 95, 'the Synod package XP');
     const before = G.player.xp;
     R.addXp(10);
     eq(G.player.xp - before, 11, 'the warrant raises XP by 5%');
@@ -499,18 +506,26 @@
     R.loadZone('depot', 460, 720);
     UI.startPlay();
     G.flags.mq_stage = 3; G.flags.tobiah_met = 1;
+    G.player.gold = 100;
     R.openNPC(G.npcs.find(n => n.npcId === 'tobiah'));
     choose('ledger');
+    const xpBefore = G.player.xp;
     chooseText('Write it off for the men.');
-    assert(G.flags.worker_share === 1, 'the men did not get their share');
-    assert(!G.flags.synod_warrant, 'the Synod warrant survived the other choice');
-    G.player.gold = 100;
-    assert(R.g.buy('tonic', 10, 1), 'the discounted tonic was not bought');
-    eq(G.player.gold, 91, 'the workers share takes a tenth off');
-    return 'Synod +90/5% XP or workers 10% shop discount';
+    const closing = C.DIALOGUES.tobiah.nodes.ledgerDone.text({ flag: id => G.flags[id] });
+    assert(!/bonus/i.test(closing), 'the no-boon close still promises a bonus');
+    assert(/full price/i.test(closing), 'the no-boon close does not state the full shop price');
+    assert(G.flags.ledger_done === 1 && !G.flags.synod_warrant, 'the write-off did not close cleanly');
+    assert(!G.flags.worker_share, 'the removed workers share returned');
+    eq(G.affinity.vosk, -1, 'writing it off costs a Vosk regard');
+    assert(G.quests.ledger && G.quests.ledger.done, 'the ledger task did not finish');
+    eq(G.player.gold, 100, 'writing it off paid gold');
+    eq(G.player.xp, xpBefore, 'writing it off paid XP');
+    assert(R.g.buy('tonic', 10, 1), 'the full-price tonic was not bought');
+    eq(G.player.gold, 90, 'the shop still charged the removed workers discount');
+    return 'Synod +90/5% XP; writing it off pays no boon and full shop price';
   });
 
-  check('quests: the hound at the Flume changes the field', () => {
+  check('quests: the hound at the Flume keeps one calm reward', () => {
     R.newGame('Houndproof', 'blade', {}, null);
     UI.startPlay();
     R.loadZone('reach', 2520, 1960);
@@ -535,9 +550,14 @@
     assert(bed && bed.kind === 'houndbed', 'the hound-bed is not interactable');
     R.interact();
     assert(G.dialogue && G.dialogue.node === 'houndWait', 'the hound-bed did not open the choice');
+    const xpBefore = G.player.xp;
+    assert(!/ward|reward/i.test(C.DIALOGUES.story.nodes.houndWait.choices[0].t), 'the drive-off choice still promises the ward');
     R.choose(0);
-    assert(G.flags.hound_ward === 1, 'driving the hound off did not grant the ward');
-    assert(G.quests.hound.done, 'the hound task did not finish');
+    assert(G.flags.hound_done === 1, 'the hound was not driven off');
+    assert(!G.flags.hound_ward, 'the removed hound ward returned');
+    assert(!G.flags.hound_calm, 'driving it off taught the calm');
+    assert(G.quests.hound && G.quests.hound.done, 'the hound task did not finish');
+    eq(G.player.xp, xpBefore, 'driving it off paid XP');
     closeDialogue();
 
     const hound = G.enemies.find(e => e.type === 'hound' && !e.dead);
@@ -546,18 +566,32 @@
     G.encounterCd = 0; G.mode = 'play';
     hound.state = 'idle'; hound.x = G.player.x + 280; hound.y = G.player.y;
     R.update(0.016);
-    assert(hound.state === 'idle', 'the ward did not shorten the hound notice');
-    G.flags.hound_ward = 0;
-    hound.state = 'idle'; hound.x = G.player.x + 280; hound.y = G.player.y;
-    R.update(0.016);
-    assert(hound.state === 'chase', 'the hound did not notice at 280 without the ward');
+    assert(hound.state === 'chase', 'the removed ward still shortened the hound notice');
 
     R.newGame('Houndcalm', 'blade', {}, null);
     UI.startPlay();
-    eq(R.windupTime('hound'), .5, 'the hound wind-up');
-    G.flags.hound_calm = 1;
+    R.loadZone('reach', 2520, 1960);
+    UI.startPlay();
+    G.flags.mq_stage = 2;
+    R.openNPC(G.npcs.find(n => n.npcId === 'tam'));
+    choose('hound');
+    choose(null, 'quest');
+    closeDialogue();
+    R.loadZone('reach', 2380, 1720);
+    UI.startPlay();
+    G.player.x = 2380; G.player.y = 1720;
+    R.interact();
+    assert(G.dialogue && G.dialogue.node === 'houndWait', 'the calm choice did not open');
+    G.player.level = 60;
+    G.player.xp = 0;
+    const calmXp = G.player.xp;
+    R.choose(1);
+    assert(G.flags.hound_calm === 1, 'the calm was not learned');
+    assert(!G.flags.hound_ward, 'driving it off still granted the removed ward');
+    assert(G.quests.hound && G.quests.hound.done, 'the calm path did not finish the task');
+    eq(G.player.xp - calmXp, 90, 'the calm reward XP');
     eq(R.windupTime('hound'), .625, 'the calm makes the hound wind-up 25% longer');
-    return 'choice, stage, a 25% shorter notice and 25% longer wind-up';
+    return 'drive-off is a no-boon memory; calm pays 90 XP and a 25% longer wind-up';
   });
 
   check('quests: the lamp, ledger and hound are marked before they are accepted', () => {
@@ -693,20 +727,24 @@
 
   check('saves: restoring a Part Three save does not overwrite the stored save', () => {
     const key = 'octave.resonance.save.v1';
+    const codex = ['oakhaven', 'hedge', 'narrow', 'flume', 'cacophony', 'glass', 'rite', 'lyra', 'kaelen', 'tobiah', 'root', 'kestrel', 'sable', 'grove'];
+    const unlocked = ['oakhaven', 'grove'];
     const save = baseSave({
-      v: 2, flags: { part3: 1 }, quests: { reed: { stage: 0 }, lamp: { stage: 1 } },
-      zone: 'reach', x: 1900, y: 2600, world: { tod: .99, day: 9, taken: {}, cleared: {} },
-      codex: [], unlocked: ['reach'],
+      v: 2, flags: { part3: 1 }, quests: { mq: { stage: 9 }, reed: { stage: 0 }, lamp: { stage: 1 } },
+      zone: 'grove', x: 260, y: 2240, world: { tod: .99, day: 9, taken: {}, cleared: {} },
+      codex, unlocked,
     });
     localStorage.setItem(key, 'sentinel');
     assert(R.restore(save), 'restore returned false');
     eq(localStorage.getItem(key), 'sentinel', 'restore wrote a partial save');
-    eq(G.zoneKey, 'reach', 'restored zone');
+    eq(G.zoneKey, 'grove', 'restored zone');
     eq(G.world.day, 9, 'restored day');
     assert(Math.abs(G.world.tod - .99) < 1e-6, 'restored time of day');
-    assert(G.unlocked.includes('reach'), 'restored unlock');
+    assert(JSON.stringify(G.codex) === JSON.stringify(codex), 'restored codex');
+    assert(JSON.stringify(G.unlocked) === JSON.stringify(unlocked), 'restored unlocks');
+    assert(G.flags.part3 === 1, 'restored part3');
     assert(G.quests.reed.closed && !G.quests.reed.done, 'closed task');
-    return 'restore leaves the stored save alone and restores the world';
+    return 'restore leaves the stored save alone and restores Grove, day, codex and unlocks';
   });
 
   check('quests: a Part Three save closes unfinished side tasks on load', () => {

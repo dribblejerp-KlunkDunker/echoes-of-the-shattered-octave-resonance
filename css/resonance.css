@@ -560,7 +560,8 @@ body.cinema #cine .bar { height: 7.4vh; }
 #pause-hint { position: absolute; right: 14px; bottom: 6px; z-index: 12; font: 9px var(--font-sc); color: rgba(236,220,186,.28); letter-spacing: .08em; }
 body.songs-open #touch .tb:not([data-act="song"]) { opacity: 0; pointer-events: none; }
 body.touch #hud #quickbar { display: none; }
-body.touch #narrow-meter { display: none; }
+/* A phone keeps the noise meter, moved to the free top-left corner. */
+body.touch #narrow-meter { display: block; left: 12px; top: 82px; bottom: auto; }
 body.touch #pause-hint { display: none; }
 /* On a phone the touch bar and the visible Songs button sit below the wheel;
    lift the wheel clear of that button on short portrait screens. */
@@ -635,4 +636,37 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
   .ending-text { font-size: calc(14px * var(--text-scale)); }
   .menu-rail button { min-height: 44px; }
   .bt-btn { min-height: 44px; }
+}
+
+/* Night Six: the text scale reaches the field, the panel and the codex too. */
+#q-objectives li { font-size: calc(12px * var(--text-scale)); }
+.codex-card p { font-size: calc(12px * var(--text-scale)); }
+.journal-entry h3 { font-size: calc(16px * var(--text-scale)); }
+.menu-h p, .hero-bio, .stat-list { font-size: calc(13px * var(--text-scale)); }
+.coop-note { font-size: calc(11px * var(--text-scale)); }
+.bar-label, .bar-label em { font-size: calc(10px * var(--text-scale)); }
+
+/* Night Six phone pass: the compass leaves room for the map, and a narrow
+   window without touch keeps the quickbar clear of the vitals. */
+@media (max-width: 640px) {
+  #compass { left: 10px; width: calc(100vw - 106px); transform: none; }
+  body:not(.touch) #quickbar { bottom: 128px; }
+}
+
+/* Night Six phone pass: on touch the vitals move to the free top-left corner,
+   clear of the stick and the buttons; the noise meter and toasts tuck under. */
+@media (pointer: coarse) {
+  body.touch #vitals { top: 100px; bottom: auto; }
+  body.touch #narrow-meter { top: 156px; }
+  body.touch #toasts { top: 168px; width: min(300px, 82vw); }
+}
+
+/* Night Six: on a phone the big area card would sit under the toasts, so it
+   is kept for screen readers only; the compass and journal carry the name. */
+@media (pointer: coarse) {
+  body.touch #area-title {
+    position: absolute; top: 0; left: 0; width: 1px; height: 1px;
+    padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0);
+    white-space: nowrap; border: 0; transform: none; animation: none;
+  }
 }

@@ -9,12 +9,12 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23140f0c'/%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%23e0a84e' stroke-width='1.6'/%3E%3Cpath d='M16 5 L23 24 L9 24 Z' fill='none' stroke='%23e0a84e' stroke-width='1.4'/%3E%3Cpath d='M11 19 Q16 14 21 19' fill='none' stroke='%237ce8d0' stroke-width='1.2'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/fonts.css?v=81">
-<link rel="stylesheet" href="css/resonance.css?v=34">
-<link rel="stylesheet" href="css/resonance-battle.css?v=14">
+<link rel="stylesheet" href="css/resonance.css?v=39">
+<link rel="stylesheet" href="css/resonance-battle.css?v=18">
 </head>
 <body>
 <div id="stage">
-  <canvas id="gl" width="1600" height="900" aria-label="The Reach, painted in two dimensions" aria-describedby="canvas-fallback"></canvas>
+  <canvas id="gl" width="1600" height="900" tabindex="0" aria-label="The Reach, painted in two dimensions" aria-describedby="canvas-fallback"></canvas>
   <p id="canvas-fallback" class="sr-only">Resonance is a visual game; the journal and dialogue are readable below.</p>
   <div id="grain" aria-hidden="true"></div>
   <div id="cine" aria-hidden="true"><i class="bar top"></i><i class="bar bottom"></i></div>
@@ -35,7 +35,7 @@
   </div>
 
   <!-- ===================== HUD ===================== -->
-  <div id="hud" class="hidden" aria-live="polite">
+  <div id="hud" class="hidden">
     <div id="compass">
       <div class="compass-frame"></div>
       <div class="compass-tape" id="compass-tape"></div>
@@ -45,61 +45,61 @@
     </div>
 
     <div id="quest-tracker">
-      <div class="q-head"><span id="q-kind">Chronicle</span><button id="q-toggle" title="Journal (J)">J</button></div>
+      <div class="q-head"><span id="q-kind">Chronicle</span><button id="q-toggle" title="Journal (J)" aria-label="Open the journal">J</button></div>
       <h3 id="q-title">The Cantor's Word</h3>
       <ul id="q-objectives"></ul>
     </div>
 
-    <div id="minimap-wrap" title="Map (M)">
-      <canvas id="minimap" width="188" height="188"></canvas>
+    <div id="minimap-wrap" title="Map (M)" role="button" tabindex="0" aria-label="Open the map">
+      <canvas id="minimap" width="188" height="188" aria-hidden="true"></canvas>
       <div class="mini-ring"></div>
       <span class="mini-n">N</span>
     </div>
 
-    <div id="coop-battle" class="hidden" aria-live="polite">
+    <div id="coop-battle" class="hidden" role="status" aria-live="polite">
       <span class="cb-kicker">Together</span>
       <b id="coop-battle-title">Your friend is in battle</b>
       <small id="coop-battle-sub">Round 1 · the host is choosing the line. The Reach is still yours to walk.</small>
     </div>
 
-    <div id="bossbar" class="hidden">
+    <div id="bossbar" class="hidden" role="group" aria-label="The Cacophony">
       <div class="boss-head"><span id="boss-name">The Wearer</span><em id="boss-sub">it has been practising your voice</em></div>
-      <div class="boss-track"><b id="boss-fill"></b><i id="boss-delay"></i></div>
+      <div class="boss-track" role="progressbar" aria-label="Boss health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><b id="boss-fill"></b><i id="boss-delay"></i></div>
       <div class="boss-pips" id="boss-pips"></div>
     </div>
 
-    <div id="vitals">
+    <div id="vitals" aria-label="Vitals">
       <div class="portrait-mini" id="portrait-mini"><span id="lvl">1</span></div>
       <div class="bars">
-        <div class="bar hp"><i id="hp-delay"></i><b id="hp-fill"></b><span class="bar-label"><svg viewBox="0 0 24 24"><path d="M12 21s-7-4.6-7-10a4 4 0 0 1 7-2 4 4 0 0 1 7 2c0 5.4-7 10-7 10z"/></svg><em id="hp-num">100 / 100</em></span></div>
-        <div class="bar voice"><i id="voice-delay"></i><b id="voice-fill"></b><span class="bar-label"><svg viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg><em id="voice-num">40 / 40</em></span></div>
-        <div class="bar stam"><b id="stam-fill"></b><span class="bar-label"><svg viewBox="0 0 24 24"><path d="M13 2 5 14h6l-1 8 9-13h-6z"/></svg></span></div>
+        <div class="bar hp" role="progressbar" aria-label="Health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i id="hp-delay"></i><b id="hp-fill"></b><span class="bar-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-4.6-7-10a4 4 0 0 1 7-2 4 4 0 0 1 7 2c0 5.4-7 10-7 10z"/></svg><em id="hp-num">100 / 100</em></span></div>
+        <div class="bar voice" role="progressbar" aria-label="Voice" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i id="voice-delay"></i><b id="voice-fill"></b><span class="bar-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg><em id="voice-num">40 / 40</em></span></div>
+        <div class="bar stam" role="progressbar" aria-label="Stamina" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><b id="stam-fill"></b><span class="bar-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 5 14h6l-1 8 9-13h-6z"/></svg></span></div>
       </div>
       <div class="xp-line"><b id="xp-fill"></b><span id="calling-name">Glass-Hand</span></div>
     </div>
 
     <div id="quickbar">
-      <button class="slot" data-slot="1"><span class="glyph">⌖</span><i class="cool"></i><em>Map</em></button>
-      <button class="slot" data-slot="2"><span class="glyph">✦</span><i class="cool"></i><em>Journal</em></button>
-      <button class="slot" data-slot="3"><span class="glyph">▤</span><i class="cool"></i><em>Pack</em></button>
-      <button class="slot" data-slot="4"><span class="glyph">◇</span><i class="cool"></i><em>Tonic</em><b id="tonic-count">3</b></button>
-      <button class="slot" data-slot="5"><span class="glyph">⚒</span><i class="cool"></i><em>Craft</em></button>
+      <button class="slot" data-slot="1"><span class="glyph" aria-hidden="true">⌖</span><i class="cool"></i><em>Map</em></button>
+      <button class="slot" data-slot="2"><span class="glyph" aria-hidden="true">✦</span><i class="cool"></i><em>Journal</em></button>
+      <button class="slot" data-slot="3"><span class="glyph" aria-hidden="true">▤</span><i class="cool"></i><em>Pack</em></button>
+      <button class="slot" data-slot="4"><span class="glyph" aria-hidden="true">◇</span><i class="cool"></i><em>Tonic</em><b id="tonic-count">3</b></button>
+      <button class="slot" data-slot="5"><span class="glyph" aria-hidden="true">⚒</span><i class="cool"></i><em>Craft</em></button>
     </div>
 
-    <div id="comp-strip">
+    <div id="comp-strip" aria-label="Companion">
       <div class="comp-face" id="comp-face"><span>L</span></div>
       <div class="comp-info"><b id="comp-name">Lyra Ashgrove</b><span id="comp-state">Following</span><div class="comp-bars"><i class="chp" id="comp-hp"></i><i class="cvo" id="comp-voice"></i></div></div>
       <div class="comp-keys"><kbd>F</kbd><kbd>X</kbd></div>
     </div>
 
     <div id="prompt" class="hidden"><kbd id="prompt-key">E</kbd><span id="prompt-text">Speak</span></div>
-    <div id="toasts"></div>
+    <div id="toasts" role="status" aria-live="polite"></div>
     <div id="damage-layer"></div>
-    <div id="lock-on" class="hidden"><svg viewBox="0 0 48 48"><path d="M24 4v10M24 34v10M4 24h10M34 24h10"/><circle cx="24" cy="24" r="7"/></svg><span id="lock-name"></span></div>
+    <div id="lock-on" class="hidden" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M24 4v10M24 34v10M4 24h10M34 24h10"/><circle cx="24" cy="24" r="7"/></svg><span id="lock-name"></span></div>
     <div id="interact-ring" class="hidden"></div>
-    <div id="area-title" class="hidden"><span id="area-kicker">The Resonant Reach</span><h2 id="area-name">Oakhaven</h2><p id="area-sub">inside the Hedge</p></div>
-    <div id="narrow-meter" title="The Narrow: too loud wakes the hounds; too quiet invites the Hush"><i class="lo"></i><i class="band"></i><i class="hi"></i><b id="narrow-needle"></b><span>The Narrow</span></div>
-    <div id="song-wheel" class="hidden">
+    <div id="area-title" class="hidden" role="status" aria-live="polite"><span id="area-kicker">The Resonant Reach</span><h2 id="area-name">Oakhaven</h2><p id="area-sub">inside the Hedge</p></div>
+    <div id="narrow-meter" title="The Narrow: too loud wakes the hounds; too quiet invites the Hush" role="img" aria-label="The Narrow: noise from the hounds"><i class="lo"></i><i class="band"></i><i class="hi"></i><b id="narrow-needle"></b><span>The Narrow</span></div>
+    <div id="song-wheel" class="hidden" role="dialog" aria-label="Songs">
       <div class="wheel-ring"></div>
       <button data-song="tending"><b>1</b><span>Tending Note</span><em>Mend 34 health</em></button>
       <button data-song="fifth"><b>2</b><span>Falling Fifth</span><em>Stun all near</em></button>
@@ -149,7 +149,7 @@
   </section>
 
   <!-- ===================== DIALOGUE ===================== -->
-  <section id="dialogue" class="screen hidden">
+  <section id="dialogue" class="screen hidden" role="dialog" aria-modal="true" aria-labelledby="dlg-name">
     <div class="dlg-scrim"></div>
     <div class="dlg">
       <div class="dlg-portrait"><img id="dlg-img" alt=""><div class="dlg-frame"></div><span id="dlg-role">Cantor of Oakhaven</span></div>
@@ -180,7 +180,7 @@
   <!-- ===================== MENUS ===================== -->
   <section id="menu" class="screen hidden">
     <div class="menu-shell">
-      <nav class="menu-rail" id="menu-rail">
+      <nav class="menu-rail" id="menu-rail" role="tablist" aria-label="Chronicle sections">
         <div class="rail-brand">Resonance</div>
         <button data-tab="character" class="on"><span>Character</span><em>C</em></button>
         <button data-tab="inventory"><span>Pack</span><em>I</em></button>
@@ -194,8 +194,8 @@
         <button data-tab="save"><span>Chronicle</span><em>S</em></button>
         <div class="rail-foot"><button id="menu-resume" class="btn small gold">Resume</button><button id="menu-title" class="btn small ghost">Title</button></div>
       </nav>
-      <div class="menu-main" id="menu-main"></div>
-      <button id="menu-close" title="Close (Esc)">✕</button>
+      <div class="menu-main" id="menu-main" role="tabpanel" tabindex="-1" aria-label="Chronicle section"></div>
+      <button id="menu-close" title="Close (Esc)" aria-label="Close the menu">✕</button>
     </div>
   </section>
 
@@ -234,7 +234,7 @@
           <p>You keep the world. Your friend joins with a six-letter code.</p>
           <button class="btn gold" id="coop-host">Host</button>
           <div class="code-box hidden" id="host-code-box"><span>Read this to your friend</span><strong id="host-code">KRT-4MW</strong><button class="mini-copy" id="copy-code">Copy</button></div>
-          <div class="coop-status" id="host-status"></div>
+          <div class="coop-status" id="host-status" role="status" aria-live="polite"></div>
           <div class="coop-host-scene" aria-hidden="true">
             <svg viewBox="0 0 420 82" fill="none" preserveAspectRatio="none">
               <path d="M0 68h420" stroke="rgba(224,168,78,.22)" stroke-width="1"/>
@@ -265,7 +265,7 @@
           </div>
           <p>Bring your own traveller, and your own chronicle home again.</p>
           <label class="code-entry"><input id="join-code" placeholder="KRT-4MW" maxlength="8" spellcheck="false" autocomplete="off" aria-label="Six-letter room code"><button class="btn" id="coop-join">Join</button></label>
-          <div class="coop-status" id="join-status"></div>
+          <div class="coop-status" id="join-status" role="status" aria-live="polite"></div>
           <div class="coop-device"><label><input type="checkbox" id="same-device"> Two tabs on this device</label><small>Uses no internet, only this browser.</small></div>
         </div>
       </div>
@@ -320,9 +320,18 @@
 <script src="js/resonance/sprites.js?v=8"></script>
 <script src="js/resonance/world2d.js?v=21"></script>
 <script src="js/resonance/engine2d.js?v=23"></script>
-<script src="js/resonance/game2d.js?v=43"></script>
+<script src="js/resonance/game2d.js?v=44"></script>
 <script src="js/resonance/net.js?v=10"></script>
-<script src="js/resonance/ui2d.js?v=35"></script>
+<script src="js/resonance/ui2d.js?v=37"></script>
 <script src="js/resonance/main2d.js?v=8"></script>
+<script>
+// The offline shell: once the service worker has cached the app, a phone can
+// open the chronicle again without a network. Registration is best-effort.
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function () { /* no offline shell */ });
+  });
+}
+</script>
 </body>
 </html>

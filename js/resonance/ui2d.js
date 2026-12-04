@@ -28,6 +28,76 @@ RES.UI = (function () {
   let coopBattleSig = '';
   let songsOpen = false, strikeTimer = 0, strikeHeld = false, strikeHeavy = false;
   let lockSig = '', lockShown = false;
+  let lastFocus = null;
+  const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+  // ---------------------------------------------------------------- focus
+  // The chronicle is playable with a keyboard alone: every overlay takes focus
+  // when it opens, keeps Tab inside itself, and gives focus back when it closes.
+  function focusables(root) {
+    if (!root) return [];
+    return Array.from(root.querySelectorAll(FOCUSABLE)).filter(n =>
+      !n.closest('.hidden') && n.tabIndex >= 0 && n.getClientRects().length > 0);
+  }
+  function rememberFocus() {
+    const a = document.activeElement;
+    lastFocus = a && a !== document.body && a !== document.documentElement ? a : null;
+  }
+  function restoreFocus() {
+    const t = lastFocus;
+    lastFocus = null;
+    if (t && document.contains(t) && t.getClientRects().length) {
+      try { t.focus({ preventScroll: true }); return; } catch (e) { /* the control is gone */ }
+    }
+    if (el.canvas) { try { el.canvas.focus({ preventScroll: true }); } catch (e) { /* no focus */ } }
+  }
+  function focusFirst(root) {
+    const list = focusables(root);
+    if (list.length) { try { list[0].focus({ preventScroll: true }); } catch (e) { /* no focus */ } return list[0]; }
+    if (root && root.focus) { try { root.focus({ preventScroll: true }); } catch (e) { /* no focus */ } }
+    return null;
+  }
+  function modalRoot() {
+    if (el.sapChoice && !el.sapChoice.classList.contains('hidden')) return el.sapChoice;
+    switch (G.mode) {
+      case 'dialogue': return el.dialogue;
+      case 'menu': return el.menu;
+      case 'battle': return battleUI;
+      case 'dead': return el.death;
+      case 'ending': return el.ending;
+      case 'coop': return el.coop;
+      case 'creation': return el.creation;
+      case 'title': return el.title;
+      default: return null;
+    }
+  }
+  function trapFocus(e, root) {
+    if (!root || (e.key || '').toLowerCase() !== 'tab') return false;
+    const list = focusables(root);
+    if (!list.length) return false;
+    const first = list[0], last = list[list.length - 1], active = document.activeElement;
+    if (!root.contains(active)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); return true; }
+    if (e.shiftKey && active === first) { e.preventDefault(); last.focus(); return true; }
+    if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); return true; }
+    return false;
+  }
+  function tabButtons() { return Array.from(el.menuRail.querySelectorAll('[data-tab]')); }
+  function syncTabs() {
+    for (const b of tabButtons()) {
+      const on = b.dataset.tab === sel.tab;
+      b.classList.toggle('on', on);
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+      b.setAttribute('aria-controls', 'menu-main');
+      b.tabIndex = on ? 0 : -1;
+    }
+  }
+  function focusTab() {
+    const list = tabButtons();
+    const b = list.find(x => x.dataset.tab === sel.tab) || list[0];
+    if (b) { try { b.focus({ preventScroll: true }); } catch (e) { /* no focus */ } }
+  }
+  function selectTab(tab) { sel.tab = tab; renderMenu(); focusTab(); E.audio.ui(); }
 
   // ---------------------------------------------------------------- options
   function loadOptions() {
@@ -217,6 +287,10 @@ RES.UI = (function () {
     document.body.classList.remove('playing', 'in-battle');
     const c = $('btn-continue'); if (c) c.disabled = !(RES.GAME.hasSave && RES.GAME.hasSave());
     const c2 = $('btn-continue'); if (c2 && RES.GAME.hasSave && RES.GAME.hasSave()) c2.textContent = 'Continue';
+    const active = document.activeElement;
+    if (c2 && (!active || active === document.body || active === document.documentElement || !active.getClientRects().length)) {
+      try { c2.focus({ preventScroll: true }); } catch (e) { /* no focus */ }
+    }
   }
 
   function showOnly(which) {
@@ -236,6 +310,7 @@ RES.UI = (function () {
     document.body.classList.remove('in-battle');
     G.mode = 'play';
     E.setCinematic(null);
+    if (el.canvas) { try { el.canvas.focus({ preventScroll: true }); } catch (e) { /* no focus */ } }
     const p = G.player;
     if (p) E.cameraTo(p.x, p.y - 30, 1.04, true);
     if (G.zone) area(G.zone.def.name, G.zone.def.sub, G.zone.def.kicker);
@@ -288,10 +363,13 @@ RES.UI = (function () {
     if (el.hpFill) el.hpFill.style.width = pct(p.hp, p.maxHp) + '%';
     if (el.hpDelay) el.hpDelay.style.width = pct(p.hp, p.maxHp) + '%';
     if (el.hpNum) el.hpNum.textContent = Math.ceil(p.hp) + ' / ' + p.maxHp;
+    if (el.hpFill && el.hpFill.parentNode) el.hpFill.parentNode.setAttribute('aria-valuenow', Math.round(pct(p.hp, p.maxHp)));
     if (el.voiceFill) el.voiceFill.style.width = pct(p.voice, p.maxVoice) + '%';
     if (el.voiceDelay) el.voiceDelay.style.width = pct(p.voice, p.maxVoice) + '%';
     if (el.voiceNum) el.voiceNum.textContent = Math.floor(p.voice) + ' / ' + p.maxVoice;
+    if (el.voiceFill && el.voiceFill.parentNode) el.voiceFill.parentNode.setAttribute('aria-valuenow', Math.round(pct(p.voice, p.maxVoice)));
     if (el.stamFill) el.stamFill.style.width = pct(p.stamina, p.maxStamina) + '%';
+    if (el.stamFill && el.stamFill.parentNode) el.stamFill.parentNode.setAttribute('aria-valuenow', Math.round(pct(p.stamina, p.maxStamina)));
     if (el.xpFill) el.xpFill.style.width = pct(p.xp, RES.GAME.xpNeed(p.level)) + '%';
     if (el.level) el.level.textContent = p.level;
     if (el.callingName) el.callingName.textContent = (C.CALLINGS[p.callingId] || C.CALLINGS.blade).name;
@@ -356,14 +434,20 @@ RES.UI = (function () {
     if (el.bossSub) el.bossSub.textContent = b.phase2 ? 'it has found its chorus' : 'the line is holding';
     if (el.bossFill) el.bossFill.style.width = pct(b.hp, b.maxHp) + '%';
     if (el.bossDelay) el.bossDelay.style.width = pct(b.hp, b.maxHp) + '%';
+    if (el.bossFill && el.bossFill.parentNode) el.bossFill.parentNode.setAttribute('aria-valuenow', Math.round(pct(b.hp, b.maxHp)));
     if (el.bossPips) el.bossPips.innerHTML = [0, 1, 2].map(i => '<i class="' + (i < (b.phase2 ? 2 : 1) ? 'on' : '') + '"></i>').join('');
   }
 
   function sapChoice() {
-    if (el.sapChoice) el.sapChoice.classList.remove('hidden');
+    if (!el.sapChoice) return;
+    rememberFocus();
+    el.sapChoice.classList.remove('hidden');
+    focusFirst(el.sapChoice);
   }
   function closeSap() {
-    if (el.sapChoice) el.sapChoice.classList.add('hidden');
+    if (!el.sapChoice) return;
+    el.sapChoice.classList.add('hidden');
+    restoreFocus();
   }
 
   function toast(text, cls) {
@@ -534,6 +618,7 @@ RES.UI = (function () {
   // ---------------------------------------------------------------- dialogue
   function openDialogue(npc, node) {
     if (!node) return;
+    if (G.mode !== 'dialogue') rememberFocus();
     closeSongs();
     releaseCombatInput();
     dialogueNode = node;
@@ -580,6 +665,9 @@ RES.UI = (function () {
     // small entrance animation each node
     const dlg = el.dialogue.querySelector('.dlg');
     if (dlg) { dlg.style.animation = 'none'; void dlg.offsetWidth; dlg.style.animation = ''; }
+    const firstChoice = el.dlgChoices.querySelector('.choice');
+    if (firstChoice) { try { firstChoice.focus({ preventScroll: true }); } catch (e) { /* no focus */ } }
+    else { const close = $('dlg-close'); if (close) { try { close.focus({ preventScroll: true }); } catch (e) { /* no focus */ } } }
     E.audio.resume();
   }
 
@@ -587,6 +675,7 @@ RES.UI = (function () {
     el.dialogue.classList.add('hidden');
     if (G.mode === 'play') { el.hud.classList.remove('hidden'); }
     dialogueNode = null;
+    restoreFocus();
   }
 
   function requestCloseDialogue() {
@@ -602,12 +691,13 @@ RES.UI = (function () {
     if (!G.player || G.mode === 'battle' || G.mode === 'dialogue' || G.mode === 'dead' || G.mode === 'ending') return;
     closeSongs();
     releaseCombatInput();
+    rememberFocus();
     G.mode = 'menu';
     sel.tab = tab || sel.tab || 'character';
     el.hud.classList.add('hidden');
     showOnly('menu');
-    for (const b of el.menuRail.querySelectorAll('[data-tab]')) b.classList.toggle('on', b.dataset.tab === sel.tab);
     renderMenu();
+    focusTab();
     E.audio.ui();
   }
   function closeMenu() {
@@ -615,11 +705,12 @@ RES.UI = (function () {
     if (G.mode === 'menu') G.mode = 'play';
     el.hud.classList.remove('hidden');
     E.cameraTo(G.player.x, G.player.y - 30, 1.04);
+    restoreFocus();
   }
 
   function renderMenu() {
     const main = el.menuMain;
-    for (const b of el.menuRail.querySelectorAll('[data-tab]')) b.classList.toggle('on', b.dataset.tab === sel.tab);
+    syncTabs();
     switch (sel.tab) {
       case 'character': main.innerHTML = renderCharacter(); drawPaperdoll(); break;
       case 'inventory': main.innerHTML = renderInventory(); break;
@@ -946,9 +1037,27 @@ RES.UI = (function () {
     $('menu-close').addEventListener('click', closeMenu);
     $('menu-resume').addEventListener('click', closeMenu);
     $('menu-title').addEventListener('click', () => { closeMenu(); toTitle(); });
+    syncTabs();
     for (const b of el.menuRail.querySelectorAll('[data-tab]')) {
       b.addEventListener('click', () => { sel.tab = b.dataset.tab; renderMenu(); E.audio.ui(); });
     }
+    el.menuRail.addEventListener('keydown', e => {
+      const list = tabButtons(), i = list.indexOf(document.activeElement);
+      if (i < 0) return;
+      const k = (e.key || '').toLowerCase();
+      let to = null;
+      if (k === 'arrowdown' || k === 'arrowright') to = (i + 1) % list.length;
+      else if (k === 'arrowup' || k === 'arrowleft') to = (i - 1 + list.length) % list.length;
+      else if (k === 'home') to = 0;
+      else if (k === 'end') to = list.length - 1;
+      if (to == null) return;
+      e.preventDefault();
+      selectTab(list[to].dataset.tab);
+    });
+    const miniWrap = $('minimap-wrap');
+    if (miniWrap) miniWrap.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openMenu('map'); }
+    });
     el.menuMain.addEventListener('click', onMenuClick);
     el.menuMain.addEventListener('input', onMenuInput);
     el.menuMain.addEventListener('change', onMenuInput);
@@ -1089,16 +1198,18 @@ RES.UI = (function () {
 
   // ---------------------------------------------------------------- co-op
   function showCoop(from) {
+    if (G.mode !== 'coop') rememberFocus();
     showOnly('coop');
     el.hud.classList.add('hidden');
     G.mode = 'coop';
     const back = $('coop-back'); if (back) back.textContent = from === 'menu' ? 'Back to the chronicle' : 'Back';
     $('coop').dataset.from = from || 'title';
     if (from === 'menu') { /* menu is hidden; return goes back to menu */ }
+    focusFirst(el.coop);
   }
   function hideCoop() {
-    if ($('coop').dataset.from === 'menu' && G.player) { G.mode = 'menu'; showOnly('menu'); renderMenu(); }
-    else bootTitle();
+    if ($('coop').dataset.from === 'menu' && G.player) { G.mode = 'menu'; showOnly('menu'); renderMenu(); focusTab(); return; }
+    bootTitle();
   }
   async function doHost() {
     if (!G.player) { toast('Begin a chronicle first, then host.', 'bad'); return; }
@@ -1154,6 +1265,7 @@ RES.UI = (function () {
       el.deathText.textContent = 'The line breaks. The dark comes in like water. Somewhere a note is still sounding.';
     }
     G.mode = 'dead';
+    focusFirst(el.death);
   }
   function ending(end, key) {
     closeSongs();
@@ -1172,6 +1284,7 @@ RES.UI = (function () {
       <div><b>${playtime()}</b><span>In the Reach</span></div>`;
     document.body.classList.add('cinema');
     fade(false);
+    focusFirst(el.ending);
   }
   function cinema(on) { document.body.classList.toggle('cinema', !!on); }
   function endContinue() {
@@ -1190,19 +1303,22 @@ RES.UI = (function () {
     battleUI = document.createElement('div');
     battleUI.id = 'battle-ui';
     battleUI.className = 'hidden';
+    battleUI.tabIndex = -1;
+    battleUI.setAttribute('role', 'region');
+    battleUI.setAttribute('aria-label', 'Battle');
     battleUI.innerHTML = `
       <div class="bt-top">
-        <div class="bt-log" id="bt-log"></div>
+        <div class="bt-log" id="bt-log" role="log" aria-live="polite" aria-relevant="additions text"></div>
         <div class="bt-centre"><div class="bt-round" id="bt-round">ROUND 1</div><div class="bt-order" id="bt-order"></div></div>
         <div class="bt-boss hidden" id="bt-boss"><span id="bt-boss-name">The Wearer</span><div class="bt-boss-track"><i id="bt-boss-fill"></i></div><em id="bt-boss-note"></em></div>
       </div>
       <div class="bt-targets" id="bt-targets"></div>
       <div class="bt-bottom">
         <div class="bt-party" id="bt-party"></div>
-        <div class="bt-cmd" id="bt-cmd"></div>
+        <div class="bt-cmd" id="bt-cmd" aria-live="polite"></div>
       </div>
       <div class="bt-banner hidden" id="bt-banner"><span id="bt-banner-k"></span><b id="bt-banner-t"></b></div>
-      <div class="bt-result hidden" id="bt-result"></div>`;
+      <div class="bt-result hidden" id="bt-result" tabindex="-1" role="status"></div>`;
     el.stage.appendChild(battleUI);
     battleEls = {
       root: battleUI, log: $('bt-log'), round: $('bt-round'), order: $('bt-order'), targets: $('bt-targets'),
@@ -1223,6 +1339,7 @@ RES.UI = (function () {
 
   function battleStart(b) {
     if (!battleUI) return;
+    rememberFocus();
     closeSongs();
     releaseCombatInput();
     battleSig = '';
@@ -1231,6 +1348,7 @@ RES.UI = (function () {
     el.touch.classList.add('hidden');
     document.body.classList.add('in-battle');
     battleUI.classList.remove('hidden');
+    try { battleUI.focus({ preventScroll: true }); } catch (e) { /* no focus */ }
     battleEls.result.classList.add('hidden');
     battleEls.banner.classList.remove('hidden');
     const bossFoe = b.foes.find(f => f.boss);
@@ -1335,7 +1453,7 @@ RES.UI = (function () {
     buttons.push({ b: 'cmd:guard', k: 'Guard', t: 'Take less; recover voice' });
     if (!guestSeat) buttons.push({ b: 'cmd:flee', k: 'Flee', t: b.boss ? 'No way out' : 'Break away', disabled: !!b.boss });
     const who = guestSeat ? 'your traveller' : active.isPlayer ? 'your command' : 'companion';
-    battleEls.cmd.innerHTML = `<div class="bt-who"><b>${esc(active.name)}</b><span>${who}</span></div>${cmdButtons(buttons)}<div class="bt-foot">${esc(b.notice || 'Choose an action.')} <em>1–${buttons.length}</em></div>`;
+    battleEls.cmd.innerHTML = `<div class="bt-who"><b>${esc(active.name)}</b><span>${who}</span></div>${cmdButtons(buttons)}<div class="bt-foot">${esc(b.notice || 'Choose an action.')} <em>${isTouch() ? 'Tap' : '1–' + buttons.length}</em></div>`;
   }
 
   function battleSongMenu() {
@@ -1404,6 +1522,7 @@ RES.UI = (function () {
     if (battleEls.cmd) battleEls.cmd.classList.add('hidden');
     if (battleEls.boss) battleEls.boss.classList.add('hidden');
     battleEls.result.classList.remove('hidden');
+    try { battleEls.result.focus({ preventScroll: true }); } catch (e) { /* no focus */ }
     const loot = Object.keys(result.loot || {}).map(id => esc(RES.GAME.item(id).name) + ' ×' + result.loot[id]).join(', ');
     battleEls.result.innerHTML = `<span class="eyebrow">The line holds</span><h2>Victory</h2>
       <div class="bt-rewards"><div><b>${result.xp}</b><span>experience</span></div><div><b>${result.gold}</b><span>sovereigns</span></div><div><b>${result.kill}</b><span>ended</span></div></div>
@@ -1415,6 +1534,7 @@ RES.UI = (function () {
     if (battleEls.cmd) battleEls.cmd.classList.add('hidden');
     if (battleEls.boss) battleEls.boss.classList.add('hidden');
     battleEls.result.classList.remove('hidden');
+    try { battleEls.result.focus({ preventScroll: true }); } catch (e) { /* no focus */ }
     const retry = !!(G.battle && G.battle.boss && RES.GAME.canRetryBoss && RES.GAME.canRetryBoss());
     battleEls.result.innerHTML = `<span class="eyebrow">The Narrow broke</span><h2>Fallen</h2><p>Somewhere a note is still sounding.</p>${retry ? '<button class="btn gold" data-b="retry">Try the room again</button><p class="map-hint">No reload. The same boss, at full strength.</p>' : ''}`;
     battleEls.cmd.innerHTML = '';
@@ -1428,6 +1548,7 @@ RES.UI = (function () {
     if (battleEls.result) battleEls.result.classList.add('hidden');
     if (G.mode === 'play' && !G.battle) { el.hud.classList.remove('hidden'); if (isTouch()) el.touch.classList.remove('hidden'); }
     refreshHUD();
+    if (G.mode === 'play' && !G.battle) restoreFocus();
   }
 
   // ---------------------------------------------------------------- field songs / mouse
@@ -1500,6 +1621,7 @@ RES.UI = (function () {
   // ---------------------------------------------------------------- input
   const MOVE_KEYS = { w: 'up', a: 'left', s: 'down', d: 'right', arrowup: 'up', arrowleft: 'left', arrowdown: 'down', arrowright: 'right' };
   function onKeyDown(e) {
+    if (trapFocus(e, modalRoot())) return;
     const tag = (e.target && e.target.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target && e.target.isContentEditable)) return;
     const k = (e.key || '').toLowerCase();
@@ -1536,6 +1658,7 @@ RES.UI = (function () {
     if (G.mode === 'dead') { if (k === 'escape') { e.preventDefault(); toTitle(); } return; }
     if (G.mode === 'ending') { if (k === 'escape') { e.preventDefault(); endContinue(); } return; }
     if (G.mode !== 'play') return;
+    if (k === 'escape' && el.sapChoice && !el.sapChoice.classList.contains('hidden')) { e.preventDefault(); closeSap(); return; }
     if (songsOpen) {
       if (k === 'q' || k === 'escape') { e.preventDefault(); closeSongs(); return; }
       if (/^[1-4]$/.test(k)) {

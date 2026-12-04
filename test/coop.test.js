@@ -1,8 +1,8 @@
 // Automated browser test for Resonance co-op:
 //   * host and guest join a real PeerJS/WebRTC session through the actual Together lobby and a local signalling stub
-//   * the guest sees the host's battle banner, with no battle UI of its own
-//   * a guest joining after the host is already mid-battle gets the banner, can move, and reconnects
-//   * a forced data-channel drop reconnects automatically and restores the banner
+//   * the guest receives the host's view-only battle UI, with no banner of its own
+//   * a guest joining after the host is already mid-battle receives the view-only battle and reconnects
+//   * a forced data-channel drop reconnects automatically and restores the view-only battle view
 //
 // Run from this repository's root (the test starts its own static server on a free port):
 //   xvfb-run -a -s "-screen 0 1280x800x24" npm test
@@ -247,6 +247,19 @@ async function openPage(context, base, errors) {
   await page.locator('#loading').waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
   return page;
 }
+async function waitForGuestBattle(page, timeout) {
+  await until(page, () => RES.GAME.G.mode === 'battle' &&
+    !!RES.GAME.G.battle && RES.GAME.G.battle.viewOnly, null, timeout || 12000);
+}
+async function guestBattleState(page) {
+  return page.evaluate(() => ({
+    mode: RES.GAME.G.mode,
+    viewOnly: !!RES.GAME.G.battle && RES.GAME.G.battle.viewOnly,
+    bannerHidden: !document.getElementById('coop-battle') ||
+      document.getElementById('coop-battle').classList.contains('hidden'),
+    hostBattle: RES.NET.hostBattle(),
+  }));
+}
 async function createPlayer(page, name) {
   // Stage a playable chronicle without walking the creation screen; the test is about the
   // Together lobby and co-op session, not character creation.
@@ -400,7 +413,7 @@ async function checkLobbyLayout(page, label, width) {
       'host/join used only the local signalling stub; no public broker was contacted (' +
       wsUrls.length + ' WebSocket)');
 
-    // --- the guest sees the host's battle banner, but keeps walking its own Reach.
+    // --- the guest receives the host's battle as a view-only battle, not a banner.
     const battleStarted = await host.evaluate(() => {
       const G = RES.GAME.G, p = G.player;
       return RES.GAME.startBattle([{
@@ -411,24 +424,15 @@ async function checkLobbyLayout(page, label, width) {
     });
     ok(battleStarted && await host.evaluate(() => !!RES.GAME.battle),
       'host entered a real turn-based battle');
-    await until(guest, () => {
-      const banner = document.getElementById('coop-battle');
-      return !!banner && !banner.classList.contains('hidden') &&
-        /^Sleeves is in battle$/.test(document.getElementById('coop-battle-title').textContent || '');
-    }, null, 12000);
-    const banner = await guest.evaluate(() => ({
-      title: document.getElementById('coop-battle-title').textContent,
-      sub: document.getElementById('coop-battle-sub').textContent,
-      mode: RES.GAME.G.mode,
-      hostBattle: RES.NET.hostBattle(),
-    }));
-    ok(banner.title === 'Sleeves is in battle' && /^Round 1 · /.test(banner.sub) &&
-      banner.mode === 'play' && banner.hostBattle && banner.hostBattle.round === 1,
-      'guest battle banner: visible, names the host and round, and the guest remains in play (' +
-      JSON.stringify(banner) + ')');
-    await shot(guest, 'coop-guest-battle-banner.png');
+    await waitForGuestBattle(guest);
+    const sharedView = await guestBattleState(guest);
+    ok(sharedView.mode === 'battle' && sharedView.viewOnly && sharedView.bannerHidden &&
+      sharedView.hostBattle && sharedView.hostBattle.round === 1,
+      'guest battle view: view-only, no banner, and the host round is visible (' +
+      JSON.stringify(sharedView) + ')');
+    await shot(guest, 'coop-guest-battle-view.png');
 
-    // --- force the WebRTC data channel down; NET19 must come back on its own and re-sync the banner.
+    // --- force the WebRTC data channel down; NET19 must come back on its own and restore the view-only battle view.
     const guestReconnectsBefore = await guest.evaluate(() => {
       const net = window.__coopNet;
       if (!net || !net._state || !net._state.link) return null;
@@ -449,13 +453,9 @@ async function checkLobbyLayout(page, label, width) {
       reconnected[1][1] && reconnected[1][2] > guestReconnectsBefore,
       'auto-reconnect: the same guest returned through the broker without a new join (' +
       JSON.stringify(reconnected) + ')');
-    await until(guest, () => {
-      const banner = document.getElementById('coop-battle');
-      return !!banner && !banner.classList.contains('hidden') &&
-        /^Sleeves is in battle$/.test(document.getElementById('coop-battle-title').textContent || '');
-    }, null, 12000);
-    ok(true, 'after reconnect: the guest battle banner is restored from the host snapshot');
-    await shot(guest, 'coop-guest-reconnected-banner.png');
+    await waitForGuestBattle(guest);
+    ok(true, 'after reconnect: the guest view-only battle is restored from the host snapshot');
+    await shot(guest, 'coop-guest-reconnected-view.png');
 
     // --- a fresh guest joins while the host is already mid-battle, not from the lobby.
     // A clean host page keeps the scenario independent of the first guest and its actor.
@@ -507,53 +507,17 @@ async function checkLobbyLayout(page, label, width) {
     ok(lateJoinState[0][0] === 'host' && lateJoinState[0][1] && lateJoinState[0][2] === 'Latecomer' &&
       lateJoinState[1][0] === 'guest' && lateJoinState[1][1] && lateJoinState[1][2] === 'Sleeves' &&
       lateJoinState[0][3] === lateCode && lateJoinState[1][3] === lateCode &&
-      lateJoinState[0][4] === 'battle' && lateJoinState[1][4] === 'play',
-      'mid-battle join: guest connected to the fighting host and both kept their modes (' +
+      lateJoinState[0][4] === 'battle' && lateJoinState[1][4] === 'battle',
+      'mid-battle join: guest connected to the fighting host and both are in battle mode (' +
       JSON.stringify(lateJoinState) + ')');
 
-    await until(lateGuest, () => {
-      const banner = document.getElementById('coop-battle');
-      return !!banner && !banner.classList.contains('hidden') &&
-        /^Sleeves is in battle$/.test(document.getElementById('coop-battle-title').textContent || '');
-    }, null, 12000);
-    const lateBanner = await lateGuest.evaluate(() => ({
-      title: document.getElementById('coop-battle-title').textContent,
-      sub: document.getElementById('coop-battle-sub').textContent,
-      mode: RES.GAME.G.mode,
-      hostBattle: RES.NET.hostBattle(),
-    }));
-    ok(lateBanner.title === 'Sleeves is in battle' && /^Round \d+ · /.test(lateBanner.sub) &&
-      lateBanner.mode === 'play' && lateBanner.hostBattle &&
-      lateBanner.hostBattle.round === hostBattleBeforeLateJoin.round,
-      'mid-battle join banner: visible on the late guest, with the host\'s live round (' +
-      JSON.stringify(lateBanner) + ')');
-    await shot(lateGuest, 'coop-late-join-banner.png');
-
-    const moveBefore = await Promise.all([
-      lateGuest.evaluate(() => { const p = RES.GAME.G.player; return [p.x, p.y]; }),
-      lateHost.evaluate(() => { const a = RES.GAME.G.net.guestActor; return a ? [a.x, a.y] : null; }),
-    ]);
-    await lateGuest.bringToFront();
-    await lateGuest.keyboard.down('d');
-    await lateGuest.waitForTimeout(700);
-    await lateGuest.keyboard.up('d');
-    await until(lateGuest, (from) => {
-      const p = RES.GAME.G.player;
-      return Math.hypot(p.x - from[0], p.y - from[1]) > 2;
-    }, moveBefore[0], 5000);
-    await until(lateHost, (from) => {
-      const a = RES.GAME.G.net.guestActor;
-      return !!a && Math.hypot(a.x - from[0], a.y - from[1]) > 2;
-    }, moveBefore[1], 5000);
-    const moveAfter = await Promise.all([
-      lateGuest.evaluate(() => { const p = RES.GAME.G.player; return [p.x, p.y]; }),
-      lateHost.evaluate(() => { const a = RES.GAME.G.net.guestActor; return a ? [a.x, a.y] : null; }),
-    ]);
-    const guestTravel = Math.hypot(moveAfter[0][0] - moveBefore[0][0], moveAfter[0][1] - moveBefore[0][1]);
-    const mirrorTravel = Math.hypot(moveAfter[1][0] - moveBefore[1][0], moveAfter[1][1] - moveBefore[1][1]);
-    ok(guestTravel > 2 && mirrorTravel > 2,
-      'mid-battle movement: the late guest walks its own Reach and the host sees the guest actor move (' +
-      guestTravel.toFixed(1) + 'px, ' + mirrorTravel.toFixed(1) + 'px)');
+    await waitForGuestBattle(lateGuest);
+    const lateBattle = await guestBattleState(lateGuest);
+    ok(lateBattle.mode === 'battle' && lateBattle.viewOnly && lateBattle.bannerHidden &&
+      lateBattle.hostBattle && lateBattle.hostBattle.round === hostBattleBeforeLateJoin.round,
+      'mid-battle join: the late guest receives the view-only battle, no banner, and the host\'s live round (' +
+      JSON.stringify(lateBattle) + ')');
+    await shot(lateGuest, 'coop-late-battle-view.png');
 
     const lateGuestReconnectsBefore = await lateGuest.evaluate(() => {
       const net = window.__coopNet;
@@ -576,13 +540,9 @@ async function checkLobbyLayout(page, label, width) {
       lateReconnected[1][1] && lateReconnected[1][2] > lateGuestReconnectsBefore,
       'mid-battle reconnect: the late guest returned automatically and the host stayed in battle (' +
       JSON.stringify(lateReconnected) + ')');
-    await until(lateGuest, () => {
-      const banner = document.getElementById('coop-battle');
-      return !!banner && !banner.classList.contains('hidden') &&
-        /^Sleeves is in battle$/.test(document.getElementById('coop-battle-title').textContent || '');
-    }, null, 12000);
-    ok(true, 'mid-battle reconnect: the late guest banner was restored from the next host snapshot');
-    await shot(lateGuest, 'coop-late-reconnected-banner.png');
+    await waitForGuestBattle(lateGuest);
+    ok(true, 'mid-battle reconnect: the late guest view-only battle was restored from the next host snapshot');
+    await shot(lateGuest, 'coop-late-reconnected-view.png');
 
     const leaked = external.filter((url) => !/favicon/.test(url));
     ok(!leaked.length, 'no external HTTP requests: ' + (leaked.join(', ') || 'none'));

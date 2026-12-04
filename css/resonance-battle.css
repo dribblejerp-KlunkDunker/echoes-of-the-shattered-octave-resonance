@@ -17,7 +17,7 @@
 body.in-battle #hud { display: none !important; }
 body.in-battle #touch { display: none !important; }
 body.playing #loading { display: none; }
-body.playing #pause-hint { display: block; }
+body.playing:not(.touch) #pause-hint { display: block; }
 
 /* creation card figure */
 .calling { display: grid; grid-template-columns: 72px 1fr; gap: 12px; text-align: left; }
@@ -132,7 +132,9 @@ body.playing #pause-hint { display: block; }
 .bt-rewards span { font: 8px var(--font-sc); letter-spacing: .2em; color: var(--gold-dim); text-transform: uppercase; }
 
 @media (max-width: 900px) {
-  .bt-log { display: none; }
+  /* The log still needs to reach a screen reader when it has no room on screen. */
+  .bt-log { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
   .bt-party { width: min(260px, 34vw); }
   .bt-cmd { width: min(390px, 50vw); }
   .bt-btn span { display: none; }
@@ -147,6 +149,18 @@ body.playing #pause-hint { display: block; }
   .bt-actions { grid-template-columns: 1fr 1fr; }
   .bt-top { padding: 10px 14px; }
   .bt-boss { top: 46px; width: 84vw; }
-  .bt-order { display: none; }
+  /* Keep the turn order: it is the line the player is planning. */
+  .bt-order { display: flex; }
+  .bt-order .bt-o { font-size: 8px; padding: 1px 4px; }
   .bt-result { padding: 20px; }
 }
+
+/* Night Six: battle text follows the same text scale as dialogue and journal. */
+.bt-log { font-size: calc(12px * var(--text-scale)); }
+.bt-cardbody b { font-size: calc(12px * var(--text-scale)); }
+.bt-cardbody > span { font-size: calc(9px * var(--text-scale)); }
+.bt-row > span { font-size: calc(12px * var(--text-scale)); }
+.bt-row > span em, .bt-row > i { font-size: calc(10px * var(--text-scale)); }
+.bt-wait { font-size: calc(13px * var(--text-scale)); }
+.bt-foot { font-size: calc(10px * var(--text-scale)); }
+.bt-btn span { font-size: calc(10px * var(--text-scale)); }
