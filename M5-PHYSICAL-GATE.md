@@ -1,7 +1,9 @@
 # M5 physical two-phone co-op gate
 
-**Date:** 4 December 2026  
-**Result:** **BLOCKED — not run**  
+**Date:** 4 December 2026
+
+**Result:** **BLOCKED — not run**
+
 **Gate:** host and guest on two physical phones over the public PeerJS broker; guest guard; forced mid-battle reconnect.
 
 ## Why blocked
