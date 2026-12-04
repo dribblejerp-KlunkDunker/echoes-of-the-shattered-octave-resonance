@@ -9,7 +9,8 @@
   },
   "scripts": {
     "pretest": "playwright install chromium",
-    "test": "node test/coop.test.js"
+    "test": "node test/coop.test.js",
+    "test:public": "node test/coop-public.test.js"
   },
   "devDependencies": {
     "playwright": "1.65.1"
