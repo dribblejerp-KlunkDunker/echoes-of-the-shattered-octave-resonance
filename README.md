@@ -39,7 +39,7 @@ The public-broker co-op gate is a separate Playwright run against an app origin 
 PREVIEW_URL=http://127.0.0.1:3000 npm run test:public
 ```
 
-It drives two mobile-sized contexts through guard, attack, ability, song and a forced reconnect. The committed script was run against the local origin with the real public broker (ephemeral room `XR6G4X`) and exits 1 only on the three host-log checks for attack, ability and song; guard, reconnect, voice spend and all three effects pass, and attack damage varied 14–17. Room codes are ephemeral; each run creates a new one.
+It drives two mobile-sized contexts through guard, attack, ability, song and a forced reconnect. The committed script was run against the local origin with the real public broker (ephemeral room `XR6G4X`) and exits 1 only on the three host-log checks for attack, ability and song; guard, reconnect, voice spend and all three effects pass, and attack damage varied 14–17. `test:public` is opt-in and is not part of `npm test`; room codes are ephemeral, so each run creates a new one.
 
 ## Controls
 
