@@ -265,8 +265,11 @@ async function act(host, guest, label, command, opts = {}) {
     const attackDamage = results.attack.before.foe && results.attack.after.foe
       ? results.attack.before.foe.hp - results.attack.after.foe.hp
       : null;
-    ok(attackDamage >= 10,
-      'attack: host foe HP fell (' + (results.attack.before.foe && results.attack.before.foe.hp) +
+    ok(results.attack.target === 'f0' && results.attack.before.foe &&
+      results.attack.before.foe.id === results.attack.target,
+      'attack: targeted the hound');
+    ok(attackDamage >= 14 && attackDamage <= 17,
+      'attack: host foe took 14-17 HP (' + (results.attack.before.foe && results.attack.before.foe.hp) +
       ' -> ' + (results.attack.after.foe && results.attack.after.foe.hp) + ', damage ' + attackDamage + ')');
     ok(results.attack.after.log.includes('PublicGuest strikes Cacophony Hound.'),
       'attack: host log recorded the guest strike');
