@@ -30,7 +30,7 @@ That evidence is **not** the physical gate.
 
 ## How to run the gate
 
-1. Open the public app/preview on two physical phones on separate networks; use modern Safari or Chrome.
+1. Open the app on two physical phones from a **public HTTPS static host** (for example GitHub Pages) or from a **signed-in preview** on both phones. `http://127.0.0.1:3000` is unreachable from phones, and the chat preview returns 403 without the owner's session.
 2. Host: **Play Together → Host**; note the six-letter room code.
 3. Guest: **Play Together → Join** with the code; confirm both sides show connected.
 4. Host: walk into a Cacophony Hound battle. The guest should receive the view-only battle with no banner.
