@@ -4,7 +4,8 @@
 //   * guest guard, attack, calling ability and song on successive guest turns
 //   * forced mid-battle data-channel drop and automatic reconnect
 //
-// Run from the repository root against a public HTTPS deployment:
+// Run from the repository root against the app origin (a public HTTPS host or
+// a local preview); the broker stays public either way:
 //   PREVIEW_URL=https://your-public-app.example npm run test:public
 // For a signed-in preview host, save a Playwright storage state and set
 //   PREVIEW_STORAGE_STATE=/path/to/state.json
@@ -191,7 +192,14 @@ async function act(host, guest, label, command, opts = {}) {
   try {
     browser = await chromium.launch({
       headless: process.env.HEADED !== '1',
-      args: ['--no-sandbox', '--disable-dev-shm-usage'],
+      args: [
+        '--no-sandbox',
+        '--disable-dev-shm-usage',
+        // Keep the broker public, but let two local contexts exchange host ICE
+        // candidates instead of failing on mDNS/loopback filtering.
+        '--allow-loopback-in-peer-connection',
+        '--disable-features=WebRtcHideLocalIpsWithMdns',
+      ],
     });
     const host = await makePage(browser, 'PublicHost', 'blade');
     const guest = await makePage(browser, 'PublicGuest', 'cantor');
@@ -202,12 +210,37 @@ async function act(host, guest, label, command, opts = {}) {
     const hosted = await host.page.evaluate(() => RES.NET.host());
     const code = hosted && hosted.code;
     ok(!!code, 'host created a public room code');
-    await guest.page.evaluate((room) => RES.NET.join(room), code);
+    console.log('ROOM ' + code);
+    // The public broker can return a code before the host peer is registered.
+    // Retry the join a few times instead of turning that registration race into
+    // a false failure.
+    await sleep(1500);
+    let joinError = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        await guest.page.evaluate((room) => RES.NET.join(room), code);
+        joinError = null;
+        break;
+      } catch (error) {
+        joinError = error;
+        if (attempt < 2) await sleep(2000);
+      }
+    }
+    if (joinError) throw joinError;
     await host.page.waitForFunction(() => RES.NET.role() === 'host' && RES.NET.connected(), null, { timeout: 25000 });
     await guest.page.waitForFunction(() => RES.NET.role() === 'guest' && RES.NET.connected(), null, { timeout: 25000 });
     ok(true, 'host and guest connected over the public broker');
     ok(ws.length === 2 && ws.every((url) => url.includes('wss://0.peerjs.com/peerjs?key=peerjs')),
       'both pages used only the public PeerJS broker');
+
+    // The host creates p_guest from G.net.guestActor, which the res.hello
+    // profile only creates after the guest sends its first intent. Starting
+    // immediately after connected() can therefore create a solo battle.
+    await host.page.waitForFunction(() => {
+      const net = RES.GAME.G.net;
+      return !!net && !!net.guestActor && net.guestActor.name === 'PublicGuest';
+    }, null, { timeout: 20000 });
+    ok(true, 'host had the guest profile before battle');
 
     await host.page.evaluate(() => {
       const player = RES.GAME.G.player;
@@ -242,6 +275,10 @@ async function act(host, guest, label, command, opts = {}) {
       const before = results.ability.before.party.find((item) => item.id === unit.id);
       return before && unit.hp > before.hp;
     }), 'ability: host party HP rose after Tending Chorus');
+    ok(results.ability.before.guest && results.ability.after.guest &&
+      results.ability.after.guest.voice < results.ability.before.guest.voice,
+      'ability: guest voice fell (' + (results.ability.before.guest && results.ability.before.guest.voice) +
+      ' -> ' + (results.ability.after.guest && results.ability.after.guest.voice) + ')');
     ok(results.ability.after.log.includes('PublicGuest uses Tending Chorus.'),
       'ability: host log recorded the guest ability');
 
@@ -250,6 +287,10 @@ async function act(host, guest, label, command, opts = {}) {
       const before = results.song.before.party.find((item) => item.id === unit.id);
       return before && unit.hp > before.hp;
     }), 'song: host party HP rose after Tending Note');
+    ok(results.song.before.guest && results.song.after.guest &&
+      results.song.after.guest.voice < results.song.before.guest.voice,
+      'song: guest voice fell (' + (results.song.before.guest && results.song.before.guest.voice) +
+      ' -> ' + (results.song.after.guest && results.song.after.guest.voice) + ')');
     ok(results.song.after.log.includes('PublicGuest sings Tending Note.'),
       'song: host log recorded the guest song');
 
