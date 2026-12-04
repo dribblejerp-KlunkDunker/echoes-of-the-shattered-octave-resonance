@@ -145,7 +145,6 @@ async function act(host, guest, label, command, opts = {}) {
     });
   }
   const before = await stateOf(host.page);
-  const guestBefore = await stateOf(guest.page);
   await guest.page.evaluate(command);
   let target = null;
   if (opts.target) {
@@ -174,7 +173,7 @@ async function act(host, guest, label, command, opts = {}) {
   await sleep(300);
   after = await stateOf(host.page);
   const guestAfter = await stateOf(guest.page);
-  const result = { label, target, before, after, guestBefore, guestAfter };
+  const result = { label, target, before, after, guestAfter };
   console.log('EVIDENCE ' + label + ' ' + JSON.stringify({
     target,
     before: { round: before.round, party: before.party, foe: before.foe, guest: before.guest },
@@ -263,34 +262,34 @@ async function act(host, guest, label, command, opts = {}) {
       'guard: host log recorded the guest guard');
 
     results.attack = await act(host, guest, 'attack', () => RES.GAME.battleCommand('attack'), { target: true });
-    ok(!!(results.attack.after.foe && results.attack.before.foe &&
-      results.attack.after.foe.hp < results.attack.before.foe.hp),
+    const attackDamage = results.attack.before.foe && results.attack.after.foe
+      ? results.attack.before.foe.hp - results.attack.after.foe.hp
+      : null;
+    ok(attackDamage >= 10,
       'attack: host foe HP fell (' + (results.attack.before.foe && results.attack.before.foe.hp) +
-      ' -> ' + (results.attack.after.foe && results.attack.after.foe.hp) + ')');
+      ' -> ' + (results.attack.after.foe && results.attack.after.foe.hp) + ', damage ' + attackDamage + ')');
     ok(results.attack.after.log.includes('PublicGuest strikes Cacophony Hound.'),
       'attack: host log recorded the guest strike');
 
     results.ability = await act(host, guest, 'ability', () => RES.GAME.battleCommand('ability'), { lowerParty: true });
-    ok(results.ability.after.party.some((unit) => {
+    ok(results.ability.after.party.every((unit) => {
       const before = results.ability.before.party.find((item) => item.id === unit.id);
-      return before && unit.hp > before.hp;
-    }), 'ability: host party HP rose after Tending Chorus');
+      return before && unit.hp === before.hp + 28;
+    }), 'ability: every party member healed 28 HP (460 -> 488)');
     ok(results.ability.before.guest && results.ability.after.guest &&
-      results.ability.after.guest.voice < results.ability.before.guest.voice,
-      'ability: guest voice fell (' + (results.ability.before.guest && results.ability.before.guest.voice) +
-      ' -> ' + (results.ability.after.guest && results.ability.after.guest.voice) + ')');
+      results.ability.before.guest.voice - results.ability.after.guest.voice === 14,
+      'ability: guest voice fell by 14 (80 -> 66)');
     ok(results.ability.after.log.includes('PublicGuest uses Tending Chorus.'),
       'ability: host log recorded the guest ability');
 
     results.song = await act(host, guest, 'song', () => RES.GAME.battleSong('tending'), { lowerParty: true });
-    ok(results.song.after.party.some((unit) => {
+    ok(results.song.after.party.every((unit) => {
       const before = results.song.before.party.find((item) => item.id === unit.id);
-      return before && unit.hp > before.hp;
-    }), 'song: host party HP rose after Tending Note');
+      return before && unit.hp === before.hp + 32;
+    }), 'song: every party member healed 32 HP (460 -> 492)');
     ok(results.song.before.guest && results.song.after.guest &&
-      results.song.after.guest.voice < results.song.before.guest.voice,
-      'song: guest voice fell (' + (results.song.before.guest && results.song.before.guest.voice) +
-      ' -> ' + (results.song.after.guest && results.song.after.guest.voice) + ')');
+      results.song.before.guest.voice - results.song.after.guest.voice === 11,
+      'song: guest voice fell by 11 (66 -> 55)');
     ok(results.song.after.log.includes('PublicGuest sings Tending Note.'),
       'song: host log recorded the guest song');
 
